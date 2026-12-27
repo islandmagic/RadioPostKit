@@ -26,10 +26,34 @@ struct LineVectorTests {
         #expect(Self.all.count >= 38)
     }
 
+    @Test("a case with `unless` names a cap the vectors' modem lacks (RP-4 §4.4)")
+    func unlessNamesACapItLacks() {
+        let caps = Self.vectorCaps.json
+        let named = Self.all.compactMap(\.unless)
+        #expect(Set(named) == ["beacon", "heard"])
+        #expect(named.allSatisfy { caps[$0] == nil })
+    }
+
+    @Test("a modem with the cap answers those requests itself (RP-4 §4.4)", arguments: LineVectorTests.all.filter { $0.unless != nil })
+    func answersWithTheCap(_ vector: RPMIVectors.LineCase) async {
+        var caps = Self.vectorCaps
+        caps.beacon = true
+        caps.heard = true
+        let said = await Self.said(to: vector.line, caps: caps)
+        #expect(!said.isEmpty)
+        #expect(said.allSatisfy { $0["op"]?.stringValue != "error" })
+    }
+
     @Test("a line is read, or answered with an error", arguments: LineVectorTests.all)
     func answers(_ vector: RPMIVectors.LineCase) async {
+        let said = await Self.said(to: vector.line, caps: Self.vectorCaps)
+        #expect(said == vector.answers.map { $0.removing(members: textMember) })
+    }
+
+    /// What a modem with these caps says to the line, after `hello` and `callsigns`.
+    private static func said(to line: String, caps: RPMICaps) async -> [JSONValue] {
         let channel = LoopbackChannel(keepsLog: true)
-        await channel.addStation(Self.station, configuration: LoopbackConfiguration(caps: Self.vectorCaps, linkPrefix: "c"))
+        await channel.addStation(Self.station, configuration: LoopbackConfiguration(caps: caps, linkPrefix: "c"))
         await channel.open(station: Self.station, host: Self.host)
         await channel.request(station: Self.station, host: Self.host, message: RPMIRequestMessage(
             id: 1, request: .hello(lowest: 1, highest: 1, app: "test")
@@ -39,11 +63,10 @@ struct LineVectorTests {
         ).message)
         let before = await channel.log.count
 
-        await channel.request(station: Self.station, host: Self.host, line: vector.line)
+        await channel.request(station: Self.station, host: Self.host, line: line)
 
-        let said = await channel.log.dropFirst(before).compactMap { entry -> JSONValue? in
+        return await channel.log.dropFirst(before).compactMap { entry -> JSONValue? in
             if case .event(_, _, let message) = entry { message.comparable } else { nil }
         }
-        #expect(said == vector.answers.map { $0.removing(members: textMember) })
     }
 }

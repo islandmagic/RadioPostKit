@@ -10,12 +10,15 @@ import RadioPostModem
 @Suite("RP-4 host")
 struct ModemHostTests {
     private static var caps: RPMICaps {
-        RPMICaps(bandwidths: [500, 2300], delivery: true, broadcast: true, busy: true, dial: true, scan: true, callSeconds: true, tone: true)
+        RPMICaps(bandwidths: [500, 2300], delivery: true, broadcast: true, busy: true, dial: true, scan: true, callSeconds: true, tone: true, via: 1, heard: true, beacon: true, position: true)
     }
+
+    /// The channel's clock, in Unix seconds.
+    private static let now = 1_795_213_320
 
     /// A channel with a client station, KK4ODA, and a gateway station, N1CALL-10.
     private func channel(shared: Bool = false) async -> LoopbackChannel {
-        let channel = LoopbackChannel()
+        let channel = LoopbackChannel(now: { Self.now })
         var caps = Self.caps
         caps.shared = shared
         await channel.addStation("KK4ODA", configuration: LoopbackConfiguration(caps: caps, linkPrefix: "c", dialHz: 7_101_000))
@@ -39,12 +42,17 @@ struct ModemHostTests {
         try await host.setCallsigns(["KK4ODA"])
         try await host.listen(true)
         let status = try await host.status()
-        #expect(status == RPMIStatus(listening: true, callsigns: ["KK4ODA"], busy: false, links: []))
+        #expect(status == RPMIStatus(
+            listening: true, callsigns: ["KK4ODA"], busy: false, links: [], dialHz: 7_101_000
+        ))
         #expect(try await host.dial() == 7_101_000)
         try await host.tune(dialHz: 3_590_000)
         #expect(try await host.dial() == 3_590_000)
         let scan = try await host.scan(dials: [3_590_000, 7_101_000])
         #expect(scan == RPMIScan(dials: [3_590_000, 7_101_000], scanSeconds: 10))
+        #expect(try await host.status().scanning == [3_590_000, 7_101_000])
+        try await host.scan(dials: [], stay: true)
+        #expect(try await host.status().scanning == nil)
         try await host.tone(seconds: 0)
         await host.close()
     }
@@ -79,8 +87,49 @@ struct ModemHostTests {
             _ = try await call.value
             Issue.record("no link")
         } catch let error as ModemHostError {
-            #expect(error == .callFailed(code: .timeout, text: "no answer"))
+            #expect(error == .callFailed(RPMIFailure(code: .timeout, text: "no answer", heard: false)))
         }
+    }
+
+    @Test("a beacon goes, and the stations heard are listed (RP-4 §4.4)", .timeLimit(.minutes(1)))
+    func beaconAndStations() async throws {
+        let channel = await channel()
+        let client = try await host(channel, station: "KK4ODA")
+        try await client.hello(app: "client")
+        try await client.setCallsigns(["KK4ODA"])
+        let gateway = try await host(channel, station: "N1CALL-10")
+        try await gateway.hello(app: "gateway")
+        #expect(try await gateway.stations().isEmpty)
+
+        // The antimeridian and the pole are in the last square (RP-4 §4.4).
+        let position = try #require(RPMIPosition(latitude: 90, longitude: 180, precision: .grid6))
+        try await client.beacon(RPMIBeacon(ref: "k1", position: position))
+
+        let heard = try #require(try await gateway.stations().first)
+        #expect(heard.callsign == "KK4ODA" && heard.kind == .beacon && heard.answers == false)
+        #expect(heard.at == Self.now && heard.dialHz == 7_101_000)
+        #expect(heard.position?.grid == "RR99xx")
+        var events = client.events.makeAsyncIterator()
+        #expect(await events.next() == .beaconSent(RPMIBeaconSent(ref: "k1", sent: true, dialHz: 7_101_000)))
+    }
+
+    @Test("a call through more digipeaters than the modem takes is refused, never sent direct (RP-4 §4)", .timeLimit(.minutes(1)))
+    func digipeaters() async throws {
+        let channel = await channel()
+        let host = try await host(channel, station: "KK4ODA")
+        try await host.hello(app: "test")
+        try await host.setCallsigns(["KK4ODA"])
+        do {
+            _ = try await host.connect(remote: "N9ZZZ", via: ["N1DIG", "N2DIG"])
+            Issue.record("the modem takes one digipeater")
+        } catch ModemHostError.adapter(let code, _) {
+            #expect(code == .unsupported)
+        }
+        #expect(await !channel.hasCalls)
+        let call = Task { try await host.connect(remote: "N9ZZZ", via: ["N1DIG"]) }
+        while !(await channel.hasCalls) { await Task.yield() }
+        call.cancel()
+        await #expect(throws: CancellationError.self) { try await call.value }
     }
 
     @Test("cancelling a call aborts it (RP-4 §4 `abort`, §5 `failed`)", .timeLimit(.minutes(1)))

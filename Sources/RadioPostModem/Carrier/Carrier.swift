@@ -85,8 +85,8 @@ public struct Carrier<Engine: LinkEngine>: Sendable {
         case .connected(let id, let up) where link == nil && !isEnded && (call == nil || id == call):
             silence = Silence(at: time)
             connect(up, step: &step)
-        case .failed(let id, let code, _) where link == nil && !isEnded && call != nil && id == call:
-            ending = .callFailed(code)
+        case .failed(let id, let failure) where link == nil && !isEnded && call != nil && id == call:
+            ending = .callFailed(failure.code)
         case .received(let name, let data) where isMine(name):
             step.sessionEvents = engine.receive(data)
             send(transmissionsDue: &step)

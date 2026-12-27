@@ -152,6 +152,14 @@ Bytes after the LF belong to the link and are delivered as the first `received`.
 
 The pin is SHA-256 of the leaf certificate's DER. Plain TCP is the operator's choice for a mesh (`TCPSecurity.plain`), never what happens for want of a certificate: a TLS listener (`system` or `pinned`) needs a `serverIdentity`, and without one `listen` fails rather than falling back to plain TCP.
 
+### RP-4 §2, §4 — a call through digipeaters on an older adapter
+
+An adapter ignores members it does not know, so one older than `via` would place the call direct. `ModemHost.connect` compares `via` with `caps.via` first and throws `unsupported` itself.
+
+### RP-4 §4.4 — the square at the antimeridian
+
+180° east and 90° north belong to the last square (`RR99xx`), as RP-2 §8.4 clamps them. The loopback modem does so; the reference's gives `RR00aa`. No vector covers it.
+
 ### RP-5 §1 — reading an error
 
 `code`, then `name`, then the status. 403 and 422 alone name no one error. 410 is in the table of statuses (§6.12) but not in the list of those a reader takes an error from, so a bare 410 names none either. `Retry-After` is in seconds; an HTTP date is ignored. `Problem.name` keeps the name as written.

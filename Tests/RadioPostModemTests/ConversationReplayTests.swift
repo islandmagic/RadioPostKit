@@ -14,9 +14,9 @@ struct ConversationReplayTests {
     static let all: [RPMIVectors.Conversation] = (try? RPMIVectors.conversations()) ?? []
 
     @Test func theFileLoads() throws {
-        #expect(Self.all.map(\.name) == [
-            "session-01 over RPMI", "errors", "a shared modem", "a broadcast", "the dial", "scanning",
-        ])
+        let file = try RPMIVectors.load("rpmi-conversations")
+        #expect(!Self.all.isEmpty)
+        #expect(Self.all.map(\.name) == file["conversations"]?.arrayValue?.compactMap { $0["name"]?.stringValue })
     }
 
     @Test("a conversation is answered line for line", arguments: ConversationReplayTests.all)
@@ -35,7 +35,7 @@ private struct AdapterReplay {
     }
 
     let conversation: RPMIVectors.Conversation
-    private let channel = LoopbackChannel(keepsLog: true)
+    private let channel: LoopbackChannel
     /// What the channel said and the conversation has not yet accounted for.
     private var unread: [Connection: [JSONValue]] = [:]
     /// The code of the last `error` each connection was told.
@@ -45,6 +45,8 @@ private struct AdapterReplay {
 
     init(conversation: RPMIVectors.Conversation) {
         self.conversation = conversation
+        let now = conversation.now
+        channel = LoopbackChannel(keepsLog: true) { now }
     }
 
     private func fail(_ text: String) -> Comment {

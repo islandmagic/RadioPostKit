@@ -54,7 +54,8 @@ public enum LoopbackLogEntry: Sendable, Hashable {
 /// channel at once and in a fixed order, so a conversation comes out the same every time, as the
 /// reference that made `rpmi-conversations.json` has it. Nothing here is about real radios.
 ///
-/// There is no clock: a call nobody answers fails `timeout` when the program calls `giveUp()`.
+/// Nothing waits on a clock: a call nobody answers fails `timeout` when the program calls
+/// `giveUp()`. `now` only dates the stations heard.
 public actor LoopbackChannel {
     private final class HostConnection {
         let name: String
@@ -79,6 +80,8 @@ public actor LoopbackChannel {
         /// The scan under way (RP-4 §4.2): the host it is for, and its dials, the first the home.
         var scanning: (host: String, dials: [Int])?
         var linkCount = 0
+        /// The stations its modem has heard, the most recently heard first, each once (RP-4 §4.4).
+        var heard: [RPMIHeard] = []
 
         init(name: String, configuration: LoopbackConfiguration) {
             self.name = name
@@ -136,14 +139,20 @@ public actor LoopbackChannel {
     private var ends: [End] = []
     private var calls: [Call] = []
     private let keepsLog: Bool
+    private let now: @Sendable () -> Int
 
     /// Everything said on every connection, in order, when the channel keeps a log: what the
     /// conformance replays compare.
     public private(set) var log: [LoopbackLogEntry] = []
 
-    /// A channel. `keepsLog` records every line exchanged, for tests; it grows without bound.
-    public init(keepsLog: Bool = false) {
+    /// A channel. `keepsLog` records every line exchanged, for tests; it grows without bound. `now` is
+    /// the time in Unix seconds, for the `at` of a station heard.
+    public init(
+        keepsLog: Bool = false,
+        now: @escaping @Sendable () -> Int = { Int(Date().timeIntervalSince1970) }
+    ) {
         self.keepsLog = keepsLog
+        self.now = now
     }
 
     /// Whether a call is under way that nobody has answered.
@@ -200,7 +209,9 @@ public actor LoopbackChannel {
         let waiting = calls
         calls.removeAll()
         for call in waiting {
-            emit(call.station, host: call.host, .failed(id: call.id, code: .timeout, text: "no answer"))
+            emit(call.station, host: call.host, .failed(
+                id: call.id, RPMIFailure(code: .timeout, text: "no answer", heard: false)
+            ))
         }
     }
 
@@ -241,26 +252,32 @@ public actor LoopbackChannel {
             setCallsigns(callsigns, id: id, station: station, connection: connection)
         case .listen(let on):
             listen(on, id: id, station: station, connection: connection)
-        case .connect(let remote, let local, let bandwidth, _):
-            connect(remote: remote, as: local, bandwidth: bandwidth, id: id, station: station, connection: connection)
+        case .connect(let remote, let local, let bandwidth, _, let via):
+            connect(
+                remote: remote, as: local, bandwidth: bandwidth, via: via, id: id, station: station, connection: connection
+            )
         case .send(let link, let data, let ref):
             send(data, link: link, ref: ref, id: id, station: station, connection: connection)
         case .disconnect(let link):
             disconnect(link: link, id: id, station: station, connection: connection)
         case .abort(let link):
             abort(link: link, id: id, station: station, connection: connection)
-        case .broadcast(let data, let ref):
-            broadcast(data, ref: ref, id: id, station: station, connection: connection)
+        case .broadcast(let data, let ref, let dialHz):
+            broadcast(data, ref: ref, dialHz: dialHz, id: id, station: station, connection: connection)
         case .status:
             status(id: id, station: station, connection: connection)
         case .dial:
             readDial(id: id, station: station, connection: connection)
         case .tune(let dialHz):
             tune(dialHz, id: id, station: station, connection: connection)
-        case .scan(let dials):
-            scan(dials, id: id, station: station, connection: connection)
+        case .scan(let dials, let stay):
+            scan(dials, stay: stay, id: id, station: station, connection: connection)
         case .tone(let seconds):
             tone(seconds, id: id, station: station, connection: connection)
+        case .stations:
+            stations(id: id, station: station, connection: connection)
+        case .beacon(let wanted):
+            beacon(wanted, id: id, station: station, connection: connection)
         }
     }
 
@@ -351,7 +368,7 @@ public actor LoopbackChannel {
     // MARK: - Calls and links
 
     private func connect(
-        remote: String, as requested: String?, bandwidth: Int?, id: RPMIIdentifier?,
+        remote: String, as requested: String?, bandwidth: Int?, via: [String], id: RPMIIdentifier?,
         station: Station, connection: HostConnection
     ) {
         guard let first = connection.callsigns.first else {
@@ -365,6 +382,10 @@ public actor LoopbackChannel {
         }
         if let bandwidth, !station.configuration.caps.bandwidths.contains(bandwidth) {
             refuse(.unsupported, "no \(bandwidth) Hz on this modem", id: id, station: station, connection: connection)
+            return
+        }
+        guard via.count <= station.configuration.caps.via else {
+            refuse(.unsupported, "no call through \(via.count) digipeaters", id: id, station: station, connection: connection)
             return
         }
         if isFull(station) || isCalling(station, host: connection.name) || isBusy(station, host: connection.name) {
@@ -483,12 +504,16 @@ public actor LoopbackChannel {
         }
         calls.removeAll { $0 === call }
         answerOK(id, station: station, connection: connection)
-        emit(station, host: connection.name, .failed(id: call.id, code: .aborted, text: "the host aborted"))
+        emit(station, host: connection.name, .failed(
+            id: call.id, RPMIFailure(code: .aborted, text: "the host aborted")
+        ))
     }
 
     // MARK: - Broadcasts and status
 
-    private func broadcast(_ data: Data, ref: RPMIIdentifier?, id: RPMIIdentifier?, station: Station, connection: HostConnection) {
+    private func broadcast(
+        _ data: Data, ref: RPMIIdentifier?, dialHz: Int?, id: RPMIIdentifier?, station: Station, connection: HostConnection
+    ) {
         guard station.configuration.caps.broadcast else {
             refuse(.unsupported, "no broadcasts on this modem", id: id, station: station, connection: connection)
             return
@@ -498,9 +523,14 @@ public actor LoopbackChannel {
             return
         }
         answerOK(id, station: station, connection: connection)
+        // RP-4 §6: a dial of the running scan is where it goes out; any other, and it goes where the radio is.
+        if let dialHz, station.configuration.caps.dial, isScanning(dialHz, station: station) {
+            goTo(dialHz, station: station)
+        }
         for other in stations where other !== station {
+            let heard = RPMIBroadcast(source: source, data: data, dialHz: shownDial(of: other))
             for host in other.hosts where host.hello {
-                emit(other, host: host.name, .broadcast(source: source, data: data, snrDB: nil))
+                emit(other, host: host.name, .broadcast(heard))
             }
         }
         emit(station, host: connection.name, .broadcastSent(ref: ref, sent: true, text: nil))
@@ -510,10 +540,11 @@ public actor LoopbackChannel {
         let links = ends.filter { $0.station === station && $0.host == connection.name }.map {
             RPMILinkStatus(link: $0.link, remote: $0.remote, direction: $0.direction, queued: 0)
         }
-        emit(station, host: connection.name, .status(
-            id: id, listening: connection.listening, callsigns: connection.callsigns,
-            busy: isBusy(station, host: connection.name), links: links
-        ))
+        emit(station, host: connection.name, .status(id: id, RPMIStatus(
+            listening: connection.listening, callsigns: connection.callsigns,
+            busy: isBusy(station, host: connection.name), links: links,
+            dialHz: shownDial(of: station), scanning: station.scanning?.dials
+        )))
     }
 
     // MARK: - The dial, scans and the tone (RP-4 §4.1 to §4.3)
@@ -554,10 +585,10 @@ public actor LoopbackChannel {
     }
 
     /// RP-4 §4.2: listen on several dials in turn. One host scans at a time; a list with no dials
-    /// stops the host's own scan and sends the radio home; a new list replaces it. The simulated
+    /// stops the host's own scan and sends the radio home, unless told to `stay`; a new list replaces it. The simulated
     /// modem has no clock: it says how long a call must keep trying, and puts the radio on the
     /// first dial when it is on none of them.
-    private func scan(_ dials: [Int], id: RPMIIdentifier?, station: Station, connection: HostConnection) {
+    private func scan(_ dials: [Int], stay: Bool, id: RPMIIdentifier?, station: Station, connection: HostConnection) {
         guard station.configuration.caps.scan else {
             refuse(.unsupported, "this modem does not scan", id: id, station: station, connection: connection)
             return
@@ -570,7 +601,7 @@ public actor LoopbackChannel {
             let homeBefore = station.scanning?.dials.first
             station.scanning = nil
             emit(station, host: connection.name, .scan(id: id, dials: [], scanSeconds: nil, why: nil))
-            if let homeBefore { goTo(homeBefore, station: station) }
+            if let homeBefore, !stay { goTo(homeBefore, station: station) }
             return
         }
         guard Set(dials).count == dials.count else {
@@ -598,6 +629,80 @@ public actor LoopbackChannel {
             return
         }
         answerOK(id, station: station, connection: connection)
+    }
+
+    // MARK: - Beacons and the stations heard (RP-4 §4.4)
+
+    private func stations(id: RPMIIdentifier?, station: Station, connection: HostConnection) {
+        guard station.configuration.caps.heard else {
+            refuse(.unsupported, "this modem keeps no stations heard", id: id, station: station, connection: connection)
+            return
+        }
+        emit(station, host: connection.name, .stations(id: id, station.heard))
+    }
+
+    /// One beacon. The simulated channel is always clear, so one taken goes at once, and every other
+    /// station whose modem reports the stations it hears hears it.
+    private func beacon(
+        _ wanted: RPMIBeacon, id: RPMIIdentifier?, station: Station, connection: HostConnection
+    ) {
+        let caps = station.configuration.caps
+        guard caps.beacon else {
+            refuse(.unsupported, "this modem sends no beacons", id: id, station: station, connection: connection)
+            return
+        }
+        guard let first = connection.callsigns.first else {
+            refuse(.refused, "no callsigns yet", id: id, station: station, connection: connection)
+            return
+        }
+        let callsign = wanted.callsign ?? first
+        guard connection.callsigns.contains(callsign) else {
+            refuse(.notAuthorized, "\(callsign) is not this host's", id: id, station: station, connection: connection)
+            return
+        }
+        guard !isUp(on: station) else {
+            refuse(.busy, "a link or a call is up on the station", id: id, station: station, connection: connection)
+            return
+        }
+        // A modem without the cap ignores the member.
+        let dialHz = caps.dial ? wanted.dialHz : nil
+        if let dialHz, dialHz != station.dialHz, !isScanning(dialHz, station: station) {
+            refuse(.refused, "the radio is not on \(dialHz) Hz", id: id, station: station, connection: connection)
+            return
+        }
+        answerOK(id, station: station, connection: connection)
+        if let dialHz { goTo(dialHz, station: station) }
+        let position = caps.position ? wanted.position?.heard : nil
+        for other in stations where other !== station && other.configuration.caps.heard {
+            hear(callsign, answers: connection.listening, position: position, at: other)
+        }
+        emit(station, host: connection.name, .beaconSent(RPMIBeaconSent(
+            ref: wanted.ref, sent: true, dialHz: shownDial(of: station)
+        )))
+    }
+
+    /// A beacon heard at `station`: kept as the last of its callsign, and told to every host there.
+    private func hear(_ callsign: String, answers: Bool, position: RPMIPosition?, at station: Station) {
+        let heard = RPMIHeard(
+            callsign: callsign, kind: .beacon, answers: answers, dialHz: shownDial(of: station),
+            position: station.configuration.caps.position ? position : nil, at: now()
+        )
+        station.heard.removeAll { $0.callsign == callsign }
+        station.heard.insert(heard, at: 0)
+        for host in station.hosts where host.hello {
+            emit(station, host: host.name, .heard(heard))
+        }
+    }
+
+    // MARK: - Moving the radio
+
+    /// The station's dial, when its adapter reads it.
+    private func shownDial(of station: Station) -> Int? {
+        station.configuration.caps.dial ? station.dialHz : nil
+    }
+
+    private func isScanning(_ dialHz: Int, station: Station) -> Bool {
+        station.scanning?.dials.contains(dialHz) ?? false
     }
 
     /// RP-4 §4.1: every host that has said `hello` hears where the dial went.

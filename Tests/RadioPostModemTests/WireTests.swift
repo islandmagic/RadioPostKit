@@ -151,6 +151,17 @@ struct WireTests {
         RPMIRequestMessage(id: 12, request: .tune(dialHz: 3_590_000)),
         RPMIRequestMessage(id: 13, request: .scan(dials: [3_590_000, 7_101_000])),
         RPMIRequestMessage(id: 14, request: .tone(seconds: 10)),
+        RPMIRequestMessage(id: 15, request: .connect(
+            remote: "N1CALL", as: nil, bandwidth: nil, callSeconds: nil, via: ["N1DIG-4", "N2DIG"]
+        )),
+        RPMIRequestMessage(id: 16, request: .broadcast(data: Data([9]), ref: nil, dialHz: 10_145_000)),
+        RPMIRequestMessage(id: 17, request: .scan(dials: [], stay: true)),
+        RPMIRequestMessage(id: 18, request: .stations),
+        RPMIRequestMessage(id: 19, request: .beacon(RPMIBeacon())),
+        RPMIRequestMessage(id: 20, request: .beacon(RPMIBeacon(
+            as: "KK4ODA", ref: "k1", withinSeconds: 600, dialHz: 7_101_000,
+            position: RPMIPosition(latitude: 33.78123, longitude: -84.38765, precision: .grid4), modemPosition: false
+        ))),
     ])
     func requestsRoundTrip(_ request: RPMIRequestMessage) throws {
         guard case .success(let message) = RPMIWire.parse(line: RPMIWire.line(of: request)) else {
@@ -168,23 +179,36 @@ struct WireTests {
         .incoming(remote: "KK4ODA", local: "N1CALL-10"),
         .connected(id: 3, link: RPMILink(link: "c1", remote: "N1CALL-10", local: "KK4ODA", direction: .outgoing, bandwidth: 2300)),
         .connected(id: nil, link: RPMILink(link: "g1", remote: "KK4ODA", local: "N1CALL-10", direction: .incoming)),
-        .failed(id: 3, code: .timeout, text: "no answer"),
+        .arriving(true),
+        .failed(id: 3, RPMIFailure(code: .timeout, text: "no answer", heard: true, snrDB: -4.5)),
+        .failed(id: 3, RPMIFailure(code: .refused)),
         .received(link: "c1", data: Data([0, 255])),
         .queued(link: "c1", bytes: 201),
         .delivered(link: "c1", ref: "t1"),
         .disconnected(link: "c1", reason: .remote, text: nil),
-        .quality(link: "c1", snrDB: 12.5, rateBPS: 1200, receiving: true),
+        .quality(RPMIQuality(link: "c1", snrDB: 12.5, rateBPS: 1200, receiving: true, peerSNRDB: 3)),
         .busy(true),
-        .heard(callsign: "W1AW", snrDB: -3, bandwidth: 500),
+        .heard(RPMIHeard(callsign: "W1AW", snrDB: -3, bandwidth: 500)),
+        .heard(RPMIHeard(callsign: "W1AW", kind: .call, to: "N1CALL", at: 1_795_213_320)),
+        .stations(id: 12, [RPMIHeard(
+            callsign: "N2CALL", snrDB: 8, bandwidth: 2300, kind: .beacon, answers: true, dialHz: 7_101_000,
+            position: RPMIPosition(latitude: 33.5, longitude: -85, precision: .grid4, grid: "EM73"),
+            at: 1_795_213_320, form: "rung 0, tone-24", widthHz: 400
+        )]),
+        .beaconSent(RPMIBeaconSent(ref: "k1", sent: true, dialHz: 7_101_000, form: "rung 0, tone-24", widthHz: 400)),
+        .beaconSent(RPMIBeaconSent(sent: false, text: "the channel stayed busy")),
         .dial(id: nil, dialHz: 7_101_000),
         .scan(id: 9, dials: [3_590_000, 7_101_000], scanSeconds: 10, why: nil),
         .scan(id: nil, dials: [], scanSeconds: nil, why: "tuned"),
-        .broadcast(source: "KK4ODA", data: Data([1]), snrDB: nil),
+        .broadcast(RPMIBroadcast(source: "KK4ODA", data: Data([1]))),
+        .broadcast(RPMIBroadcast(source: "KK4ODA", data: Data([1]), snrDB: 2, dialHz: 10_145_000)),
         .broadcastSent(ref: "b1", sent: true, text: nil),
-        .status(
-            id: 7, listening: true, callsigns: ["N1CALL-10"], busy: false,
-            links: [RPMILinkStatus(link: "a1", remote: "KK4ODA", direction: .incoming, queued: 0)]
-        ),
+        .status(id: 7, RPMIStatus(
+            listening: true, callsigns: ["N1CALL-10"], busy: false,
+            links: [RPMILinkStatus(link: "a1", remote: "KK4ODA", direction: .incoming, queued: 0)],
+            dialHz: 7_082_000, answers: [500, 2300], scanning: [7_082_000, 3_590_000], beaconing: 600
+        )),
+        .status(id: 8, RPMIStatus(listening: false, callsigns: [], busy: true, links: [])),
     ])
     func eventsRoundTrip(_ event: RPMIEvent) throws {
         guard case .success(let message) = RPMIWire.parse(line: RPMIWire.line(of: event)) else {
@@ -208,6 +232,20 @@ struct WireTests {
         #expect(caps.bandwidths == [500] && !caps.shared && !caps.dial && !caps.scan && !caps.callSeconds && !caps.tone)
         #expect(caps.maxQueue == RPMICaps.defaultMaxQueue)
         #expect(RPMICaps(json: nil) == RPMICaps())
+        #expect(caps.via == 0 && !caps.arriving && !caps.heard && !caps.beacon && !caps.position)
+        let all = RPMICaps(via: 2, arriving: true, heard: true, beacon: true, position: true)
+        #expect(RPMICaps(json: all.json) == all)
+        #expect(RPMICaps(json: .object(["via": .int(-1)])).via == 0)
+    }
+
+    @Test("a position heard that does not read costs only itself (RP-4 §2, §4.4)")
+    func unreadableStations() throws {
+        let message = RPMIMessage(op: "stations", id: 1, ["stations": .array([
+            .object(["callsign": .string("W1AW"), "position": .object(["lat": .int(91), "lon": .int(0), "precision": .string("exact")])]),
+            .object(["kind": .string("beacon")]),
+            .int(3),
+        ])])
+        #expect(try RPMIEvent(message: message) == .stations(id: 1, [RPMIHeard(callsign: "W1AW")]))
     }
 
     @Test("`hello` versions meet when the host's range holds ours (RP-4 §3)")

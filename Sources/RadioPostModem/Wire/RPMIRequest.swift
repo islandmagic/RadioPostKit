@@ -10,25 +10,31 @@ public enum RPMIRequest: Sendable, Hashable {
     case callsigns([String])
     /// Whether calls to this host's callsigns are answered.
     case listen(Bool)
-    /// A call. `callSeconds` is `call_s`: how long the call's tries keep starting (§4).
-    case connect(remote: String, as: String?, bandwidth: Int?, callSeconds: Int?)
+    /// A call. `callSeconds` is `call_s`: how long the call's tries keep starting (§4). `via` names
+    /// the digipeaters it goes through, in order; none is a direct call.
+    case connect(remote: String, as: String?, bandwidth: Int?, callSeconds: Int?, via: [String] = [])
     /// Bytes to queue on a link; with a `ref`, the adapter later reports `delivered`.
     case send(link: String, data: Data, ref: RPMIIdentifier?)
     /// Close a link in order: what is queued goes first.
     case disconnect(link: String)
     /// End a link, or with none the call under way, now.
     case abort(link: String?)
-    /// A frame to everyone listening (§6).
-    case broadcast(data: Data, ref: RPMIIdentifier?)
+    /// A frame to everyone listening (§6). A scan that has the dial `dialHz` goes there to send it.
+    case broadcast(data: Data, ref: RPMIIdentifier?, dialHz: Int? = nil)
     case status
     /// The radio's dial (§4.1).
     case dial
     /// Set the radio's dial, in hertz (§4.1).
     case tune(dialHz: Int)
-    /// Listen on each dial in turn, the first the home; none stops the host's scan (§4.2).
-    case scan(dials: [Int])
+    /// Listen on each dial in turn, the first the home; none stops the host's scan (§4.2), and with
+    /// `stay` leaves the radio where it is.
+    case scan(dials: [Int], stay: Bool = false)
     /// A steady tone for an antenna tuner, 1 to `RPMIRequest.longestToneSeconds`; 0 stops one (§4.3).
     case tone(seconds: Int)
+    /// The stations the modem has heard (§4.4).
+    case stations
+    /// One beacon (§4.4).
+    case beacon(RPMIBeacon)
 
     /// The longest tuner tone a host may ask for, in seconds (RP-4 §4.3).
     public static let longestToneSeconds = 10
@@ -49,6 +55,8 @@ public enum RPMIRequest: Sendable, Hashable {
         case .tune: "tune"
         case .scan: "scan"
         case .tone: "tone"
+        case .stations: "stations"
+        case .beacon: "beacon"
         }
     }
 
@@ -140,6 +148,28 @@ extension RPMIRequest {
         return decoded
     }
 
+    private static func optionalFlag(_ name: String, in message: RPMIMessage) throws(RPMIMemberProblem) -> Bool? {
+        guard let value = message[name] else { return nil }
+        guard let flag = value.boolValue else { throw problem("`\(name)` is not of its type") }
+        return flag
+    }
+
+    /// The members of `beacon` (RP-4 §4.4).
+    private static func beacon(in message: RPMIMessage) throws(RPMIMemberProblem) -> RPMIBeacon {
+        let position = message["position"].flatMap(RPMIPosition.init(json:))
+        guard message["position"] == nil || position != nil else {
+            throw problem("`position` is not of its type")
+        }
+        return RPMIBeacon(
+            as: try optionalText("as", in: message),
+            ref: try reference(in: message),
+            withinSeconds: try optionalInteger("within_s", in: message) { RPMIBeacon.waits.contains($0) },
+            dialHz: try optionalInteger("dial_hz", in: message) { $0 > 0 },
+            position: position,
+            modemPosition: try optionalFlag("modem_position", in: message)
+        )
+    }
+
     private static func textList(_ name: String, in message: RPMIMessage) throws(RPMIMemberProblem) -> [String] {
         guard let items = try required(name, in: message).arrayValue else { throw problem("`\(name)` is not of its type") }
         return try items.map { item throws(RPMIMemberProblem) in
@@ -172,7 +202,8 @@ extension RPMIRequest {
                 remote: try text("remote", in: message),
                 as: try optionalText("as", in: message),
                 bandwidth: try optionalInteger("bandwidth", in: message),
-                callSeconds: try optionalInteger("call_s", in: message) { $0 >= 0 }
+                callSeconds: try optionalInteger("call_s", in: message) { $0 >= 0 },
+                via: message["via"] == nil ? [] : try textList("via", in: message)
             )
         case "send":
             return .send(
@@ -185,7 +216,10 @@ extension RPMIRequest {
         case "abort":
             return .abort(link: try optionalText("link", in: message))
         case "broadcast":
-            return .broadcast(data: try data(in: message), ref: try reference(in: message))
+            return .broadcast(
+                data: try data(in: message), ref: try reference(in: message),
+                dialHz: try optionalInteger("dial_hz", in: message) { $0 > 0 }
+            )
         case "status":
             return .status
         case "dial":
@@ -199,9 +233,13 @@ extension RPMIRequest {
             }
             let dials = items.compactMap { $0.intValue.flatMap { $0 > 0 ? $0 : nil } }
             guard dials.count == items.count else { throw problem("`dials` is not of its type") }
-            return .scan(dials: dials)
+            return .scan(dials: dials, stay: try optionalFlag("stay", in: message) ?? false)
         case "tone":
             return .tone(seconds: try integer("seconds", in: message) { (0...longestToneSeconds).contains($0) })
+        case "stations":
+            return .stations
+        case "beacon":
+            return .beacon(try beacon(in: message))
         default:
             return nil
         }
@@ -218,11 +256,12 @@ extension RPMIRequest {
             members["callsigns"] = .strings(callsigns)
         case .listen(let on):
             members["on"] = .bool(on)
-        case .connect(let remote, let local, let bandwidth, let callSeconds):
+        case .connect(let remote, let local, let bandwidth, let callSeconds, let via):
             members["remote"] = .string(remote)
             members["as"] = local.map(JSONValue.string)
             members["bandwidth"] = bandwidth.map(JSONValue.integer)
             members["call_s"] = callSeconds.map(JSONValue.integer)
+            if !via.isEmpty { members["via"] = .strings(via) }
         case .send(let link, let data, let ref):
             members["link"] = .string(link)
             members["data"] = .string(RPMIWire.encodeData(data))
@@ -231,17 +270,26 @@ extension RPMIRequest {
             members["link"] = .string(link)
         case .abort(let link):
             members["link"] = link.map(JSONValue.string)
-        case .broadcast(let data, let ref):
+        case .broadcast(let data, let ref, let dialHz):
             members["data"] = .string(RPMIWire.encodeData(data))
             members["ref"] = ref?.json
-        case .status, .dial:
+            members["dial_hz"] = dialHz.map(JSONValue.integer)
+        case .status, .dial, .stations:
             break
         case .tune(let dialHz):
             members["dial_hz"] = .integer(dialHz)
-        case .scan(let dials):
+        case .scan(let dials, let stay):
             members["dials"] = .integers(dials)
+            if stay { members["stay"] = .bool(true) }
         case .tone(let seconds):
             members["seconds"] = .integer(seconds)
+        case .beacon(let beacon):
+            members["as"] = beacon.callsign.map(JSONValue.string)
+            members["ref"] = beacon.ref?.json
+            members["within_s"] = beacon.withinSeconds.map(JSONValue.integer)
+            members["dial_hz"] = beacon.dialHz.map(JSONValue.integer)
+            members["position"] = beacon.position?.json
+            members["modem_position"] = beacon.modemPosition.map(JSONValue.bool)
         }
         return RPMIMessage(op: op, id: id, members)
     }
