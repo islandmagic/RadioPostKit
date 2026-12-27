@@ -76,6 +76,27 @@ struct CBORTests {
         }
     }
 
+    /// Each names 2^64 - 1 or 2^31 - 1 items or bytes and holds none, then 100,000 nested lists.
+    private static let hostile: [Data] = {
+        let longest = [UInt8](repeating: 0xFF, count: 8)
+        let heads: [UInt8] = [0x5B, 0x7B, 0x9B, 0xBB]
+        var all = heads.map { Data([$0]) + Data(longest) }
+        all.append(Data([0x9A, 0x7F, 0xFF, 0xFF, 0xFF]))
+        all.append(Data(repeating: 0x81, count: 100_000) + Data([0x00]))
+        return all
+    }()
+
+    @Test("lengths past the end and deep nesting are refused, not trusted (RP-0 §4.1)", arguments: hostile)
+    func hostileLengths(_ bytes: Data) {
+        #expect(throws: CBORError.self) { try CBOR.decode(bytes) }
+    }
+
+    @Test("a slice of a larger buffer decodes")
+    func slice() throws {
+        let bytes = Data([0x00, 0x82, 0x01, 0x02])
+        #expect(try CBOR.decode(bytes.dropFirst()) == [1, 2])
+    }
+
     @Test("cbor.json fixture loads")
     func fixtureLoads() throws {
         let root = try VectorLoader.json(named: "cbor") as! [String: Any]

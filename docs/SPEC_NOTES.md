@@ -28,6 +28,10 @@ Settled in RadioPost RP-0 1.2.0 through RP-5 1.3.0, and RP-4 1.3.1 (vectors tip 
 
 Client MUST is RP-1 §4–§6, §7.1, §7.2 and §8, RP-2, RP-3 (call and answer, §10). MAY is RP-4 as host and RP-5 §3, §4 and §6. The kit still implements the MAY surface; it stays optional for conformance.
 
+### RP-0 §4.1 — nesting and lengths
+
+The specs set no limit on nesting. The decoder refuses lists and maps more than 32 deep, as the reference does, so that hostile bytes cannot exhaust the stack, and refuses a length longer than the bytes left before it reserves anything for it.
+
 ### RP-0 §4.3, RP-2 §2 — NFC and line endings
 
 Senders turn CR LF, then a lone CR, into LF before NFC. Receivers neither check nor change text (including non-NFC); it is part of the content ID.
@@ -67,6 +71,10 @@ Compression 1 is exactly one raw DEFLATE stream; a stream that does not end, or 
 ### RP-2 §5 — inflated size
 
 A station MUST inflate to at least 16 MiB and MAY refuse more as `too-large`. The kit refuses past 16 MiB as `too-large`.
+
+### RP-2 §8.1, RP-5 §6.8 — a template from its CBOR
+
+`FormTemplate(encoding:)` takes only bytes the template encodes to again. An unknown key, or an optional member written out with its default (`required: false`), makes it no template, although RP-0 §4.1 otherwise has a receiver ignore unknown keys: the fingerprint covers every byte.
 
 ### RP-3 §2 — one `ERROR` for a broken frame stream
 
