@@ -1,0 +1,30 @@
+---
+description: RadioPost specification conformance rules for RadioPostKit.
+alwaysApply: true
+---
+
+# Spec Conformance
+
+## Source of truth
+- The specifications at https://github.com/KK4ODA/RadioPost/tree/main/spec are the contract
+- Where a program and a specification disagree, the specification wins
+- Upstream Rust at https://github.com/KK4ODA/RadioPost/tree/main/core is reference reading only, never a substitute for the spec
+
+## Citations
+- Doc comments and tests cite `RP-n §x.y`
+- Spec-fixed strings (signature contexts, error names, form text) are never altered
+
+## Decoding
+- Strict: refuse anything not in deterministic CBOR form (RP-0 §4.1)
+- Keep unknown map keys (they are part of the content ID)
+- Ignore unknown JSON members (RP-0 §4.2)
+
+## Test vectors
+- Vectors are a vendored snapshot under `Tests/RadioPostVectors/Fixtures/`
+- Never edit a vector by hand; sync from upstream with `Scripts/sync-vectors.sh`
+- A mismatch against a vector is a kit bug, never a reason to change the vector
+- Test keys never appear outside tests; private keys are never logged
+
+## Ambiguities
+- Anything unclear in a specification is logged in `docs/SPEC_NOTES.md`
+- Do not guess silently; record the reading chosen and why

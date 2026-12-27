@@ -1,0 +1,34 @@
+---
+description: Swift package standards for RadioPostKit.
+alwaysApply: true
+---
+
+# Swift Standards
+
+You are an expert in Swift. Write maintainable, clean code. Descriptions should be short and concise. Don't remove any comments.
+
+## Platform and language
+- Swift 6 language mode with strict concurrency
+- Platforms: iOS 26 and later, macOS 26 and later
+- Prefer structs and `Sendable` value types over classes
+
+## Package layout
+- `Sources/RadioPostKit/` — RP-0 to RP-3 (CBOR, crypto, identity, messages, forms, session)
+- `Sources/RadioPostModem/` — RP-4 (wire codec, host, adapters)
+- `Sources/RadioPostOffice/` — RP-5 client side (login, documents, account, direct)
+- `Tests/` — one test target per library, plus `RadioPostVectors` for shared fixtures
+
+## Dependencies
+- Apple frameworks only (CryptoKit, Compression, Foundation, Network, URLSession)
+- No third-party dependencies
+- No UI framework imports in the kit
+
+## Errors and docs
+- Typed errors mapped to RP-0 §9.3 names where the protocol defines one
+- Doc comments cite the governing `RP-n §x.y`
+- Every source file starts with an SPDX line: `// SPDX-License-Identifier: MIT OR Apache-2.0`
+
+## Testing
+- Use Swift Testing (`@Test`, `#expect`, parameterized cases)
+- Parameterize over vector cases; compare bytes and verdicts exactly
+- Inject clock, nonces and transport; no network in unit tests

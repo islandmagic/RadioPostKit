@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import Foundation
+import RadioPostKit
+import RadioPostOffice
+import RadioPostVectors
+import Testing
+
+func decodeBase64URL(_ value: JSONValue?) -> Data {
+    JWS.base64URLDecode(value?.string ?? "") ?? Data()
+}
+
+/// A `POST /direct` session as the vector writes it, as the report a client builds from its proofs.
+func directReport(_ session: JSONValue) -> DirectSessionReport {
+    func proof(_ value: JSONValue?) -> SessionProof {
+        SessionProof(
+            statement: decodeBase64URL(value?["statement"]),
+            signature: decodeBase64URL(value?["signature"]),
+            credential: decodeBase64URL(value?["credential"])
+        )
+    }
+    func messages(_ value: JSONValue?) -> [ReportedMessage] {
+        (value?.array ?? []).map {
+            ReportedMessage(id: ContentID(text: $0["id"]?.string ?? "")!, air: decodeBase64URL($0["air"]))
+        }
+    }
+    let nonce = session["nonce"]?.string.flatMap(JWS.base64URLDecode)
+    return DirectSessionReport(
+        role: DirectRole(rawValue: session["role"]?.string ?? "")!,
+        proofs: SessionProofs(
+            started: session["started"]!.uint!,
+            mine: proof(session["mine"]),
+            theirs: proof(session["theirs"])
+        ),
+        sent: messages(session["sent"]),
+        received: messages(session["received"]),
+        nonce: nonce
+    )
+}
+
+/// An outcome as the vector writes it, without `text`.
+func json(of outcome: DirectSessionOutcome) -> JSONValue {
+    switch outcome {
+    case .refused(let code, let name):
+        return ["code": .int(Int64(code.rawValue)), "name": .string(name ?? code.name)]
+    case .results(let results):
+        return ["results": .array(results.map { result in
+            var members: [String: JSONValue] = ["id": .string(result.id.text)]
+            switch result.status {
+            case .accepted: members["status"] = "accepted"
+            case .duplicate: members["status"] = "duplicate"
+            case .refused(let code, let name):
+                members["status"] = "refused"
+                members["code"] = .int(Int64(code.rawValue))
+                members["name"] = .string(name ?? code.name)
+            }
+            if let sentOn = result.sentOn { members["sent_on"] = .array(sentOn.map(JSONValue.string)) }
+            if let serial = result.serial { members["serial"] = .int(Int64(serial)) }
+            return .object(members)
+        })]
+    }
+}
+
+/// Plays a vector's exchanges through the client: each request the client sends must be the one the
+/// vector shows, and what the client makes of the answer must be what the answer says. Exchanges of
+/// gateways, operators and other endpoints this client does not have are left out, and counted.
+struct Replayer {
+    let world: OfficeWorld
+    let baseURL: String
+    private(set) var replayed = 0
+    private(set) var skipped: [String] = []
+
+    init(world: OfficeWorld, baseURL: String = radiopostAPI) {
+        self.world = world
+        self.baseURL = baseURL
+    }
+
+    mutating func play(_ exchanges: [Exchange]) async throws {
+        var index = 0
+        while index < exchanges.count {
+            let exchange = exchanges[index]
+            let next = index + 1 < exchanges.count ? exchanges[index + 1] : nil
+            index += 1
+            switch (exchange.method, exchange.path) {
+            case ("POST", "/auth/challenge"):
+                guard let next, next.path == "/auth/token" else { skipped.append(exchange.path); continue }
+                index += 1
+                try await login(challenge: exchange, token: next)
+            case ("POST", "/enroll"): try await enroll(exchange)
+            case ("POST", "/applications"): try await apply(exchange)
+            case ("GET", _) where exchange.path.hasPrefix("/applications/"): try await applicationStatus(exchange)
+            case ("POST", "/credentials"): try await renew(exchange)
+            case ("PUT", "/settings"): try await updateSettings(exchange)
+            case ("GET", "/accept-list"): try await acceptList(exchange)
+            case ("POST", "/accept-list"): try await changeAcceptList(exchange)
+            case ("POST", "/direct"): try await direct(exchange)
+            default: skipped.append("\(exchange.method) \(exchange.path)")
+            }
+        }
+    }
+
+    // MARK: - One call each
+
+    private mutating func login(challenge: Exchange, token: Exchange) async throws {
+        let body = try #require(token.body)
+        let credential = try #require(Credential(bytes: decodeBase64URL(body["credential"])))
+        let signer = world.replaySigner(
+            forPublicKey: credential.body.devicePublicKey,
+            signature: decodeBase64URL(body["signature"])
+        )
+        let transport = ReplayTransport([challenge, token])
+        let client = OfficeClient(baseURL: baseURL, transport: transport)
+        await expectAnswer(token, transport) {
+            try await client.login(credential: credential, signer: signer)
+        } check: { session in
+            let answer = token.answer
+            #expect(session.login.token == answer?["token"]?.string)
+            #expect(session.login.expires == answer?["expires"]?.uint)
+            #expect(session.login.address == answer?["address"]?.string)
+            #expect(session.login.operatorCallsign == answer?["operator"]?.string)
+            #expect(session.login.flags.rawValue == answer?["flags"]?.uint)
+            #expect(session.login.office == (answer?["office"]?.bool ?? false))
+        }
+        replayed += 1
+    }
+
+    private mutating func enroll(_ exchange: Exchange) async throws {
+        let body = try #require(exchange.body)
+        let device = decodeBase64URL(body["device"])
+        let code = body["code"]?.string ?? ""
+        let signature = decodeBase64URL(body["signature"])
+        // A signature made over another base URL is the vector's way to ask for `signature-invalid`:
+        // a client cannot make it, so there is nothing to send.
+        guard Ed25519.verify(
+            context: .apiEnroll,
+            data: APISignatures.enrollData(code: code, baseURL: baseURL),
+            signature: signature,
+            publicKey: device
+        ) else {
+            #expect(exchange.answer?["name"]?.string == "signature-invalid")
+            skipped.append("enroll signed for another base URL")
+            return
+        }
+        let transport = ReplayTransport([exchange])
+        let client = OfficeClient(baseURL: baseURL, transport: transport)
+        await expectAnswer(exchange, transport) {
+            try await client.enroll(
+                address: body["address"]?.string ?? "",
+                operatorCallsign: body["operator"]?.string ?? "",
+                code: code,
+                signer: world.replaySigner(forPublicKey: device, signature: signature)
+            )
+        } check: { credential in
+            #expect(credential.bytes == decodeBase64URL(exchange.answer?["credential"]))
+        }
+        replayed += 1
+    }
+
+    private mutating func apply(_ exchange: Exchange) async throws {
+        let body = try #require(exchange.body)
+        let device = decodeBase64URL(body["device"])
+        let signature = decodeBase64URL(body["signature"])
+        let address = body["address"]?.string ?? ""
+        let operatorCallsign = body["operator"]?.string ?? ""
+        guard Ed25519.verify(
+            context: .apiApply,
+            data: APISignatures.applyData(address: address, operatorCallsign: operatorCallsign, baseURL: baseURL),
+            signature: signature,
+            publicKey: device
+        ), body["contact"]?.string != nil else {
+            skipped.append("application the client cannot make")
+            return
+        }
+        let transport = ReplayTransport([exchange])
+        let client = OfficeClient(baseURL: baseURL, transport: transport)
+        await expectAnswer(exchange, transport) {
+            try await client.apply(
+                address: address,
+                operatorCallsign: operatorCallsign,
+                name: body["name"]?.string ?? "",
+                contact: body["contact"]?.string ?? "",
+                signer: world.replaySigner(forPublicKey: device, signature: signature)
+            )
+        } check: { ticket in
+            #expect(ticket.id == exchange.answer?["application"]?.string)
+            #expect(ticket.expires == exchange.answer?["expires"]?.uint)
+        }
+        replayed += 1
+    }
+
+    private mutating func applicationStatus(_ exchange: Exchange) async throws {
+        let transport = ReplayTransport([exchange])
+        let client = OfficeClient(baseURL: baseURL, transport: transport)
+        let id = String(exchange.path.dropFirst("/applications/".count))
+        await expectAnswer(exchange, transport) {
+            try await client.applicationStatus(id: id)
+        } check: { status in
+            let answer = exchange.answer
+            switch status {
+            case .pending(let expires):
+                #expect(answer?["status"]?.string == "pending")
+                #expect(expires == answer?["expires"]?.uint)
+            case .approved(let credential):
+                #expect(answer?["status"]?.string == "approved")
+                #expect(credential.bytes == decodeBase64URL(answer?["credential"]))
+            case .declined(let text):
+                #expect(answer?["status"]?.string == "declined")
+                #expect(text == answer?["text"]?.string)
+            case .postcard:
+                #expect(answer?["status"]?.string == "postcard")
+            }
+        }
+        replayed += 1
+    }
+
+    private mutating func renew(_ exchange: Exchange) async throws {
+        let (session, transport) = self.session(exchange)
+        await expectAnswer(exchange, transport) {
+            try await session.renewCredential()
+        } check: { credential in
+            #expect(credential.bytes == decodeBase64URL(exchange.answer?["credential"]))
+        }
+        replayed += 1
+    }
+
+    private mutating func updateSettings(_ exchange: Exchange) async throws {
+        let body = try #require(exchange.body)
+        let (session, transport) = self.session(exchange)
+        let settings = AccountSettings(
+            usualGateways: body["usual_gateways"]?.strings,
+            autoBytes: body["auto_bytes"]?.uint,
+            attachBytes: body["attach_bytes"]?.uint,
+            radioSkipsRead: body["radio_skips_read"]?.bool,
+            acceptOnSend: body["accept_on_send"]?.bool
+        )
+        await expectAnswer(exchange, transport) {
+            try await session.updateSettings(settings)
+        } check: { _ in }
+        replayed += 1
+    }
+
+    private mutating func acceptList(_ exchange: Exchange) async throws {
+        let (session, transport) = self.session(exchange)
+        await expectAnswer(exchange, transport) {
+            try await session.acceptList()
+        } check: { entries in
+            #expect(entries == exchange.answer?["entries"]?.strings)
+        }
+        replayed += 1
+    }
+
+    private mutating func changeAcceptList(_ exchange: Exchange) async throws {
+        let body = try #require(exchange.body)
+        let (session, transport) = self.session(exchange)
+        await expectAnswer(exchange, transport) {
+            try await session.changeAcceptList(
+                add: body["add"]?.strings ?? [],
+                remove: body["remove"]?.strings ?? []
+            )
+        } check: { entries in
+            #expect(entries == exchange.answer?["entries"]?.strings)
+        }
+        replayed += 1
+    }
+
+    private mutating func direct(_ exchange: Exchange) async throws {
+        let body = try #require(exchange.body)
+        let reports = (body["sessions"]?.array ?? []).map(directReport)
+        let (session, transport) = self.session(exchange)
+        await expectAnswer(exchange, transport) {
+            try await session.reportDirect(reports)
+        } check: { outcomes in
+            let expected = exchange.answer?["sessions"]?.array?.map(\.forPeopleRemoved)
+            #expect(outcomes.map(json(of:)) == expected)
+        }
+        replayed += 1
+    }
+
+    // MARK: - Plumbing
+
+    private func session(_ exchange: Exchange) -> (OfficeSession, ReplayTransport) {
+        let transport = ReplayTransport([exchange])
+        let client = OfficeClient(baseURL: baseURL, transport: transport)
+        let login = LoginToken(
+            token: exchange.token ?? "", expires: 0, address: "", operatorCallsign: "", flags: []
+        )
+        return (OfficeSession(client: client, login: login), transport)
+    }
+
+    /// The call's value must be what a success says; its failure what a problem says.
+    private func expectAnswer<Value: Sendable>(
+        _ exchange: Exchange,
+        _ transport: ReplayTransport,
+        call: () async throws -> Value,
+        check: (Value) -> Void
+    ) async {
+        let location = "\(exchange.method) \(exchange.path)"
+        do {
+            let value = try await call()
+            #expect(exchange.status < 300, "\(location) succeeded, the vector says \(exchange.status)")
+            check(value)
+        } catch OfficeError.problem(let problem) {
+            #expect(problem.status == exchange.status, "\(location)")
+            #expect(problem.error?.rawValue == exchange.answer?["code"]?.uint, "\(location)")
+            #expect(problem.name == exchange.answer?["name"]?.string, "\(location)")
+            #expect(problem.operates == exchange.answer?["operates"]?.string, "\(location)")
+        } catch {
+            Issue.record("\(location): \(error)")
+        }
+        let mismatches = await transport.mismatches
+        #expect(mismatches.isEmpty, Comment(rawValue: "\(location): \(mismatches.joined(separator: "; "))"))
+        #expect(await transport.isDrained, "\(location): the client sent less than the vector shows")
+    }
+}
