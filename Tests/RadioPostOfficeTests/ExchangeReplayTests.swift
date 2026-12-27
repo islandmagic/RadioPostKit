@@ -100,6 +100,37 @@ struct ExchangeReplayTests {
         #expect(cases.replayed[.publishForm] == 4)
     }
 
+    @Test("lists: kept by their owner, and who has a message (§6.9)")
+    func mailingLists() async throws {
+        let root = try VectorLoader.json(named: "lists") as! [String: Any]
+        var story = Replayer(world: try OfficeWorld())
+        try await story.play(try Exchange.list(entries(root, "story")))
+        #expect(story.replayed == [.login: 5, .lists: 2, .replaceList: 2, .listMessages: 2])
+        var cases = Replayer(world: try OfficeWorld())
+        for exchanges in try caseExchanges(root, "cases") { try await cases.play(exchanges) }
+        // Each case first keeps the list as the story does; seven then change it. Left out: a change
+        // with a member missing, a list asked for with no token, and an address written with %40.
+        let setUps = (root["cases"] as! [Any]).count
+        #expect(cases.replayed[.replaceList] == setUps + 6)
+        #expect(cases.replayed[.lists] == 1)
+        #expect(cases.replayed[.listMessages] == 2)
+    }
+
+    @Test("roles: a trustee keeps a role mailbox's volunteers (§6.13)")
+    func roleMailboxes() async throws {
+        let root = try VectorLoader.json(named: "roles") as! [String: Any]
+        var story = Replayer(world: try OfficeWorld())
+        try await story.play(try Exchange.list(entries(root, "story")))
+        #expect(story.replayed == [.login: 5, .enroll: 2, .roles: 5, .makeRoleCode: 1, .revokeRole: 1])
+        var cases = Replayer(world: try OfficeWorld())
+        for exchanges in try caseExchanges(root, "cases") { try await cases.play(exchanges) }
+        // Of seven codes asked for, one names no callsign, which the client does not send.
+        #expect(cases.replayed[.makeRoleCode] == 6)
+        #expect(cases.replayed[.revokeRole] == 3)
+        #expect(cases.replayed[.roles] == 2)
+        #expect(cases.skipped.filter { $0 == "role request the client does not send" }.count == 1)
+    }
+
     @Test("direct: both stations' reports and the refusals")
     func direct() async throws {
         let root = try VectorLoader.json(named: "direct") as! [String: Any]

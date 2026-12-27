@@ -204,6 +204,18 @@ The client leaves out `address` and `operator`, which the grant's credential nam
 
 `PostOfficeKey.followed` finds the key that signed the client's credential by its ID and by checking the credential's signature with it: a key ID is 4 bytes, so it alone proves nothing. When DNS gives keys but the info document does not come, DNS's keys alone replace those held, as the text says. An info document that lists no keys changes nothing.
 
+### RP-5 §6.12 — opening a held copy
+
+There are no vectors for held copies. The tests open a sample sealed by the reference's own code (`seal_to_devices` in `core/api/src/sealing.rs` at `2748ab7`), and copies sealed in the tests from the text. The other direction, the reference opening what the kit seals, was not tried: the kit never seals. A sealed key under another first line makes the whole copy `malformed`; the reference passes over it.
+
+### RP-5 §6.12 — `404` at the holder
+
+It means either that the holder keeps nothing for the account or that its last answer did not list this device. The two cannot be told apart, so `heldCopies()` returns nothing for both.
+
+### RP-5 §6.9 — paths and unknown values
+
+An address in a path is lowercase with its `@` as it is, as the vectors write it. A role, or a member's state, that the kit does not know is left out or `nil`, and never fails the whole answer.
+
 ### RP-5 §6.1, §6.7 — what a client checks before it sends
 
 Two sender rules apply to whoever sends: callsigns in uppercase (RP-0 §6.1) and addresses in lowercase (RP-0 §6.2). The kit lowercases addresses; it passes callsigns through and leaves them to its caller. Only a credential it receives is checked.

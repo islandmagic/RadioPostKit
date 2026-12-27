@@ -62,6 +62,14 @@ public struct OfficeClient: Sendable {
         return value
     }
 
+    /// An address as one segment of a path, in lowercase (RP-0 §6.2). The `@` is written as it is;
+    /// anything that would end the segment is escaped.
+    static func pathSegment(address: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/")
+        return Address.lowercased(address).addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+    }
+
     /// A text member of an answer that must be there.
     static func required(_ key: String, in value: JSONValue, as path: String) throws -> String {
         guard let text = value[key]?.string else {

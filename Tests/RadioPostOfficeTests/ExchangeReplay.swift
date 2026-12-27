@@ -61,6 +61,65 @@ func json(of outcome: DirectSessionOutcome) -> JSONValue {
     }
 }
 
+/// What the client read of a list, as the vector writes it.
+func json(of list: MailingList) -> JSONValue {
+    var members: [String: JSONValue] = ["address": .string(list.address), "name": .string(list.name)]
+    members["roles"] = .array(MailingList.Role.allCases.filter(list.roles.contains).map { .string($0.rawValue) })
+    if let contents = list.contents {
+        members["owners"] = .array(contents.owners.map(JSONValue.string))
+        members["senders"] = .array(contents.senders.map(JSONValue.string))
+        members["members"] = .array(contents.members.map(JSONValue.string))
+        members["gateways"] = .array(contents.gateways.map(JSONValue.string))
+    }
+    return .object(members)
+}
+
+func json(of message: ListMessage) -> JSONValue {
+    let members = message.members.map { member -> JSONValue in
+        var entry: [String: JSONValue] = ["address": .string(member.address)]
+        switch member.delivery {
+        case .picked(let at):
+            entry["state"] = "picked"
+            if let at { entry["at"] = .int(Int64(at)) }
+        case .waiting: entry["state"] = "waiting"
+        case .sentOn: entry["state"] = "sent-on"
+        case nil: break
+        }
+        return .object(entry)
+    }
+    return [
+        "id": .string(message.id.text), "from": .string(message.from), "subject": .string(message.subject),
+        "taken": .int(Int64(message.taken)), "members": .array(members),
+    ]
+}
+
+func json(of role: RoleMailbox) -> JSONValue {
+    var members: [String: JSONValue] = [
+        "address": .string(role.address),
+        "trustees": .array(role.trustees.map(JSONValue.string)),
+        "credentials": .array(role.credentials.map { credential in
+            [
+                "serial": .int(Int64(credential.serial)), "operator": .string(credential.operatorCallsign),
+                "device": .string(JWS.base64URLEncode(credential.device)),
+                "flags": .int(Int64(credential.flags.rawValue)), "expires": .int(Int64(credential.expires)),
+                "revoked": .bool(credential.isRevoked),
+            ]
+        }),
+        "codes": .array(role.codes.map {
+            ["operator": .string($0.operatorCallsign), "expires": .int(Int64($0.expires))]
+        }),
+    ]
+    if let name = role.name { members["name"] = .string(name) }
+    return .object(members)
+}
+
+func json(of code: EnrollmentCode) -> JSONValue {
+    [
+        "code": .string(code.code), "address": .string(code.address), "operator": .string(code.operatorCallsign),
+        "flags": .int(Int64(code.flags.rawValue)), "expires": .int(Int64(code.expires)),
+    ]
+}
+
 /// Plays a vector's exchanges through the client: each request the client sends must be the one the
 /// vector shows, and what the client makes of the answer must be what the answer says. Exchanges of
 /// gateways, operators and other endpoints this client does not have are left out, and listed.
@@ -75,6 +134,7 @@ struct Replayer {
     enum Call: Hashable {
         case login, enroll, enrollWithGrant, apply, applicationStatus, renew, updateSettings, acceptList
         case changeAcceptList, direct, formTemplate, publishForm
+        case lists, replaceList, listMessages, roles, makeRoleCode, revokeRole
     }
 
     init(world: OfficeWorld, baseURL: String = radiopostAPI) {
@@ -103,6 +163,8 @@ struct Replayer {
             case ("POST", "/direct"): try await direct(exchange)
             case ("GET", _) where exchange.path.hasPrefix(Self.formsPrefix): try await formTemplate(exchange)
             case ("PUT", _) where exchange.path.hasPrefix(Self.formsPrefix): try await publishForm(exchange)
+            case (_, _) where exchange.path.hasPrefix("/lists"): try await lists(exchange)
+            case (_, _) where exchange.path.hasPrefix("/roles"): try await roles(exchange)
             default: skipped.append("\(exchange.method) \(exchange.path)")
             }
         }
@@ -241,6 +303,87 @@ struct Replayer {
             try await session.publish(template)
         } check: { _ in }
         replayed[.publishForm, default: 0] += 1
+    }
+
+    /// The list or role mailbox a path names, when it is written as the client writes it.
+    private func named(in path: String) -> (address: String, action: String?)? {
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count >= 2, parts[1].contains("@") else { return nil }
+        return (parts[1], parts.count > 2 ? parts[2] : nil)
+    }
+
+    private mutating func lists(_ shown: Exchange) async throws {
+        let exchange = shown.addressesLowercased(["owners", "senders", "members"])
+        let (session, transport) = self.session(exchange)
+        guard exchange.token != nil else {
+            skipped.append("lists with no token")
+            return
+        }
+        if exchange.path == "/lists" {
+            await expectAnswer(exchange, transport) {
+                try await session.lists()
+            } check: { lists in
+                #expect(JSONValue.array(lists.map(json(of:))) == exchange.answer?["lists"])
+            }
+            replayed[.lists, default: 0] += 1
+        } else if let (address, action) = named(in: exchange.path), action == "messages" {
+            await expectAnswer(exchange, transport) {
+                try await session.listMessages(address)
+            } check: { messages in
+                #expect(JSONValue.array(messages.map(json(of:))) == exchange.answer?["messages"])
+            }
+            replayed[.listMessages, default: 0] += 1
+        } else if let (address, _) = named(in: exchange.path), let body = exchange.body,
+                  let name = body["name"]?.string, let owners = body["owners"]?.strings,
+                  let senders = body["senders"]?.strings, let members = body["members"]?.strings,
+                  let gateways = body["gateways"]?.strings {
+            let contents = MailingList.Contents(
+                name: name, owners: owners, senders: senders, members: members, gateways: gateways
+            )
+            await expectAnswer(exchange, transport) {
+                try await session.replaceList(address, with: contents)
+            } check: { list in
+                #expect(json(of: list) == exchange.answer)
+            }
+            replayed[.replaceList, default: 0] += 1
+        } else {
+            skipped.append("list request the client does not send")
+        }
+    }
+
+    private mutating func roles(_ exchange: Exchange) async throws {
+        let (session, transport) = self.session(exchange)
+        if exchange.path == "/roles" {
+            await expectAnswer(exchange, transport) {
+                try await session.roles()
+            } check: { roles in
+                #expect(JSONValue.array(roles.map(json(of:))) == exchange.answer?["roles"])
+            }
+            replayed[.roles, default: 0] += 1
+            return
+        }
+        guard let (address, action) = named(in: exchange.path),
+              let callsign = exchange.body?["operator"]?.string
+        else {
+            skipped.append("role request the client does not send")
+            return
+        }
+        if action == "codes" {
+            await expectAnswer(exchange, transport) {
+                try await session.makeRoleCode(address, operatorCallsign: callsign)
+            } check: { code in
+                #expect(json(of: code) == exchange.answer)
+                #expect(!"\(code) \(String(reflecting: code))".contains(code.code))
+            }
+            replayed[.makeRoleCode, default: 0] += 1
+        } else {
+            await expectAnswer(exchange, transport) {
+                try await session.revokeRole(address, operatorCallsign: callsign)
+            } check: { serials in
+                #expect(JSONValue.array(serials.map { .int(Int64($0)) }) == exchange.answer?["revoked"])
+            }
+            replayed[.revokeRole, default: 0] += 1
+        }
     }
 
     private mutating func apply(_ exchange: Exchange) async throws {
