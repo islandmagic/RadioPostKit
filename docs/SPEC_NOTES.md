@@ -14,9 +14,15 @@ Ambiguities found while implementing RadioPost in Swift. Each entry records the 
 
 As above (vectors/README): replays inject a `Signer` that finds the vector's signature among those the vector's side wrote and returns it only if it verifies over the kit's own signed input, so the engines' statements and signing contexts are checked as well as their framing.
 
+### RP-1 §6.5, RP-0 §6.2 — the called station's own address
+
+A sender writes its address in lowercase before signing it, but `WELCOME` carries no address: the caller rebuilds the called station's statement from the credential. A called station whose credential was issued in capitals, and which signed the lowercase form, would fail the caller's check.
+
+**Reading:** the called station signs its address as its credential writes it, as the reference does. The caller's own statement is lowercase, since `HELLO` carries the address it signed.
+
 ## Resolved
 
-Settled in RadioPost RP-0 1.2.0 through RP-5 1.3.0, and RP-4 1.3.1 (vectors tip `09ee049`).
+Settled in RadioPost RP-0 1.2.0 through RP-5 1.3.0, and RP-4 1.3.1 (vectors tip `09ee049`), and checked again at `2748ab7`.
 
 ### RP-0 §3 — minimum client
 
@@ -32,7 +38,11 @@ Of three parts the base is the middle one; the length rule applies to two parts 
 
 ### RP-0 §6.2, RP-3 §10 — comparing addresses
 
-Two addresses are the same when they differ only in the case of ASCII letters, in either part. `Address.same` / `among` fold ASCII `A`–`Z` only; a letter outside ASCII is compared as it is. Engines use this for “addressed to” (RP-3 §10).
+Two addresses are the same when they differ only in the case of ASCII letters, in either part. `Address.same` / `among` fold ASCII `A`–`Z` only; a letter outside ASCII is compared as it is. Engines use this for “addressed to” (RP-3 §10), and statements for the credential's address and the replay cache (RP-1 §6.3).
+
+### RP-0 §6.2 — writing addresses
+
+A sender writes both parts in lowercase, ASCII letters only (`Address.lowercased`). The kit does so for the addresses it sends itself: `HELLO` and the caller's statement, `/enroll`, `/applications` and the accept list. A `Message` is encoded as the program built it, so a program lowercases what its user typed first. Nothing received is changed.
 
 ### RP-1 §5 step 3 — key validity at `issued`
 
@@ -136,7 +146,7 @@ The pin is SHA-256 of the leaf certificate's DER. Plain TCP is the operator's ch
 
 ### RP-5 §1 — reading an error
 
-`code`, then `name`, then the status. 403 and 422 alone name no one error. `Retry-After` is in seconds; an HTTP date is ignored. `Problem.name` keeps the name as written.
+`code`, then `name`, then the status. 403 and 422 alone name no one error. 410 is in the table of statuses (§6.12) but not in the list of those a reader takes an error from, so a bare 410 names none either. `Retry-After` is in seconds; an HTTP date is ignored. `Problem.name` keeps the name as written.
 
 ### RP-5 §3.2, §6.1, §6.7 — base URL spelling
 
@@ -152,7 +162,7 @@ Entries with the same `api` are one post office: its list is fetched once, check
 
 ### RP-5 §6.1, §6.7 — what a client checks before it sends
 
-Two sender rules apply to whoever sends: callsigns in uppercase (RP-0 §6.1) and domains in lowercase (RP-0 §6.2). The kit passes values through and leaves those to its caller. Only a credential it receives is checked.
+Two sender rules apply to whoever sends: callsigns in uppercase (RP-0 §6.1) and addresses in lowercase (RP-0 §6.2). The kit lowercases addresses; it passes callsigns through and leaves them to its caller. Only a credential it receives is checked.
 
 ### RP-5 §6.3 — does `PUT /settings` replace or merge
 

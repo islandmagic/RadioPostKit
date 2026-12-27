@@ -78,7 +78,7 @@ struct DocumentTests {
         #expect(all.revocations.revocations.serials == [1090])
         #expect(all.postOffices.entries.map(\.domain) == ["hampost.org"])
         #expect(all.postOffices.entries.first?.api == hampostAPI)
-        #expect(all.gateways.gateways.map(\.callsign) == ["KK4ODA-1"])
+        #expect(all.gateways.gateways.map(\.callsign) == ["KK4ODA-1", "N2CALL-5"])
         #expect(all.gateways.gateways.first?.operatorCallsign == "KK4ODA")
     }
 

@@ -63,12 +63,18 @@ func json(of outcome: DirectSessionOutcome) -> JSONValue {
 
 /// Plays a vector's exchanges through the client: each request the client sends must be the one the
 /// vector shows, and what the client makes of the answer must be what the answer says. Exchanges of
-/// gateways, operators and other endpoints this client does not have are left out, and counted.
+/// gateways, operators and other endpoints this client does not have are left out, and listed.
 struct Replayer {
     let world: OfficeWorld
     let baseURL: String
-    private(set) var replayed = 0
+    /// How many times each call was replayed.
+    private(set) var replayed: [Call: Int] = [:]
     private(set) var skipped: [String] = []
+
+    /// The client's calls a vector may show.
+    enum Call: Hashable {
+        case login, enroll, apply, applicationStatus, renew, updateSettings, acceptList, changeAcceptList, direct
+    }
 
     init(world: OfficeWorld, baseURL: String = radiopostAPI) {
         self.world = world
@@ -120,12 +126,17 @@ struct Replayer {
             #expect(session.login.operatorCallsign == answer?["operator"]?.string)
             #expect(session.login.flags.rawValue == answer?["flags"]?.uint)
             #expect(session.login.office == (answer?["office"]?.bool ?? false))
+            #expect(session.login.renewOnly == (answer?["renew_only"]?.bool ?? false))
         }
-        replayed += 1
+        replayed[.login, default: 0] += 1
     }
 
     private mutating func enroll(_ exchange: Exchange) async throws {
         let body = try #require(exchange.body)
+        guard body["grant"] == nil else {
+            skipped.append("enroll with a grant")
+            return
+        }
         let device = decodeBase64URL(body["device"])
         let code = body["code"]?.string ?? ""
         let signature = decodeBase64URL(body["signature"])
@@ -153,7 +164,7 @@ struct Replayer {
         } check: { credential in
             #expect(credential.bytes == decodeBase64URL(exchange.answer?["credential"]))
         }
-        replayed += 1
+        replayed[.enroll, default: 0] += 1
     }
 
     private mutating func apply(_ exchange: Exchange) async throws {
@@ -167,7 +178,7 @@ struct Replayer {
             data: APISignatures.applyData(address: address, operatorCallsign: operatorCallsign, baseURL: baseURL),
             signature: signature,
             publicKey: device
-        ), body["contact"]?.string != nil else {
+        ), body["contact"]?.string != nil, address == Address.lowercased(address) else {
             skipped.append("application the client cannot make")
             return
         }
@@ -183,9 +194,9 @@ struct Replayer {
             )
         } check: { ticket in
             #expect(ticket.id == exchange.answer?["application"]?.string)
-            #expect(ticket.expires == exchange.answer?["expires"]?.uint)
+            expect(ticket.status, saidBy: exchange.answer)
         }
-        replayed += 1
+        replayed[.apply, default: 0] += 1
     }
 
     private mutating func applicationStatus(_ exchange: Exchange) async throws {
@@ -195,22 +206,25 @@ struct Replayer {
         await expectAnswer(exchange, transport) {
             try await client.applicationStatus(id: id)
         } check: { status in
-            let answer = exchange.answer
-            switch status {
-            case .pending(let expires):
-                #expect(answer?["status"]?.string == "pending")
-                #expect(expires == answer?["expires"]?.uint)
-            case .approved(let credential):
-                #expect(answer?["status"]?.string == "approved")
-                #expect(credential.bytes == decodeBase64URL(answer?["credential"]))
-            case .declined(let text):
-                #expect(answer?["status"]?.string == "declined")
-                #expect(text == answer?["text"]?.string)
-            case .postcard:
-                #expect(answer?["status"]?.string == "postcard")
-            }
+            expect(status, saidBy: exchange.answer)
         }
-        replayed += 1
+        replayed[.applicationStatus, default: 0] += 1
+    }
+
+    private func expect(_ status: ApplicationStatus, saidBy answer: JSONValue?) {
+        switch status {
+        case .pending(let expires):
+            #expect(answer?["status"]?.string == "pending")
+            #expect(expires == answer?["expires"]?.uint)
+        case .approved(let credential):
+            #expect(answer?["status"]?.string == "approved")
+            #expect(credential.bytes == decodeBase64URL(answer?["credential"]))
+        case .declined(let text):
+            #expect(answer?["status"]?.string == "declined")
+            #expect(text == answer?["text"]?.string)
+        case .postcard:
+            #expect(answer?["status"]?.string == "postcard")
+        }
     }
 
     private mutating func renew(_ exchange: Exchange) async throws {
@@ -220,7 +234,7 @@ struct Replayer {
         } check: { credential in
             #expect(credential.bytes == decodeBase64URL(exchange.answer?["credential"]))
         }
-        replayed += 1
+        replayed[.renew, default: 0] += 1
     }
 
     private mutating func updateSettings(_ exchange: Exchange) async throws {
@@ -236,7 +250,7 @@ struct Replayer {
         await expectAnswer(exchange, transport) {
             try await session.updateSettings(settings)
         } check: { _ in }
-        replayed += 1
+        replayed[.updateSettings, default: 0] += 1
     }
 
     private mutating func acceptList(_ exchange: Exchange) async throws {
@@ -246,10 +260,11 @@ struct Replayer {
         } check: { entries in
             #expect(entries == exchange.answer?["entries"]?.strings)
         }
-        replayed += 1
+        replayed[.acceptList, default: 0] += 1
     }
 
-    private mutating func changeAcceptList(_ exchange: Exchange) async throws {
+    private mutating func changeAcceptList(_ shown: Exchange) async throws {
+        let exchange = shown.addressesLowercased(["add", "remove"])
         let body = try #require(exchange.body)
         let (session, transport) = self.session(exchange)
         await expectAnswer(exchange, transport) {
@@ -260,7 +275,7 @@ struct Replayer {
         } check: { entries in
             #expect(entries == exchange.answer?["entries"]?.strings)
         }
-        replayed += 1
+        replayed[.changeAcceptList, default: 0] += 1
     }
 
     private mutating func direct(_ exchange: Exchange) async throws {
@@ -273,7 +288,7 @@ struct Replayer {
             let expected = exchange.answer?["sessions"]?.array?.map(\.forPeopleRemoved)
             #expect(outcomes.map(json(of:)) == expected)
         }
-        replayed += 1
+        replayed[.direct, default: 0] += 1
     }
 
     // MARK: - Plumbing

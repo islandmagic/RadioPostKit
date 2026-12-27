@@ -111,7 +111,7 @@ struct Exchange {
     let method: String
     let path: String
     let authorization: String?
-    let body: JSONValue?
+    var body: JSONValue?
     let status: Int
     let answer: JSONValue?
 
@@ -138,6 +138,22 @@ struct Exchange {
 
     var response: HTTPResponse {
         HTTPResponse(status: status, headers: [:], body: answer?.serialized() ?? Data())
+    }
+
+    /// This exchange with the addresses under `members` of its body in lowercase, as this client
+    /// sends them (RP-0 §6.2). A vector may write capitals to show that the post office folds them.
+    func addressesLowercased(_ members: [String]) -> Exchange {
+        guard case .object(var object)? = body else { return self }
+        for member in members {
+            switch object[member] {
+            case .string(let text): object[member] = .string(Address.lowercased(text))
+            case .array(let items): object[member] = .array(items.map { $0.string.map { .string(Address.lowercased($0)) } ?? $0 })
+            default: break
+            }
+        }
+        var copy = self
+        copy.body = .object(object)
+        return copy
     }
 
     /// The exchanges of a list of vector entries (notes and other entries are left out).

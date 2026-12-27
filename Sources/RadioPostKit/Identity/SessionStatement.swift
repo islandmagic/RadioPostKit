@@ -104,8 +104,9 @@ public struct SessionStatement: Sendable, Hashable {
         verifierRole: VerifierRole = .gateway,
         verifier: SignatureVerifier = Ed25519.Verifier()
     ) -> ErrorCode? {
-        // Step 2
-        if address != credentialBody.address
+        // Step 2: the same address by RP-0 §6.2, so one written in lowercase stands under a
+        // credential issued with capitals.
+        if !Address.same(address, credentialBody.address)
             || !Callsign.basesEqual(operatorCallsign, credentialBody.operatorCallsign) {
             return .notAuthorized
         }
@@ -147,7 +148,7 @@ public struct SessionStatement: Sendable, Hashable {
         if skew > Self.timeWindow {
             return .timeSkew
         }
-        if seen.contains(where: { $0.address == address && $0.nonce == nonce }) {
+        if seen.contains(where: { Address.same($0.address, address) && $0.nonce == nonce }) {
             return .timeSkew
         }
         return nil

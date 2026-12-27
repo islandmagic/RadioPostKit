@@ -11,7 +11,7 @@ struct MessageTests {
 
     @Test("the vectors are loaded")
     func loaded() {
-        #expect(Self.names.count == 19)
+        #expect(Self.names.count == 24)
     }
 
     @Test("fields encode to canonical_hex (RP-2 §2)", arguments: names)
@@ -151,6 +151,30 @@ struct MessageTests {
         refused { $0["priority"] = "high" }
         refused { $0["reply_to_hex"] = "0102" }
         refused { $0.removeValue(forKey: "body") }
+    }
+
+    @Test("a held file too large for the air says so; any other value stays as it came (RP-2 §2)")
+    func heldTooLarge() throws {
+        let file = Message.HeldFile(name: "a.pdf", type: "application/pdf", size: 9, ref: Data([1]), tooLarge: true)
+        var message = Message(from: "a@example.com", to: ["b@example.com"], date: 1, subject: "", body: "", held: [file])
+        #expect(try Message(canonicalEncoding: message.canonicalEncoding).held == [file])
+        #expect(file != Message.HeldFile(name: "a.pdf", type: "application/pdf", size: 9, ref: Data([1])))
+
+        for odd: CBORValue in [.bool(false), .text("yes")] {
+            message.held = [.init(name: "a.pdf", type: "application/pdf", size: 9, ref: Data([1]), unknown: [5: odd])]
+            let again = try Message(canonicalEncoding: message.canonicalEncoding)
+            #expect(again.held?.first?.tooLarge == false)
+            #expect(again.held?.first?.unknown == [5: odd])
+            #expect(again.contentID == message.contentID)
+        }
+    }
+
+    @Test("an address received in capitals stays as it came (RP-0 §6.2)")
+    func addressesKeptAsReceived() throws {
+        let message = Message(from: "Ana@HamPost.org", to: ["Bo@Example.com"], date: 1, subject: "", body: "")
+        let again = try Message(canonicalEncoding: message.canonicalEncoding)
+        #expect(again.from == "Ana@HamPost.org")
+        #expect(again.to == ["Bo@Example.com"])
     }
 
     @Test("unknown keys are kept and are part of the content ID (RP-2 §2)")

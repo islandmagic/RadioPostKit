@@ -27,6 +27,10 @@ public struct LoginToken: Sendable, Hashable {
     public var flags: CredentialFlags
     /// The token may use the operator endpoints (RP-5 §7.1).
     public var office: Bool
+    /// The credential has expired, or the post office revoked the key that signed it. The token
+    /// serves `renewCredential()` alone, and any other call is `credential-revoked`: renew at once
+    /// and log in again with the new credential.
+    public var renewOnly: Bool
 
     public init(
         token: String,
@@ -34,7 +38,8 @@ public struct LoginToken: Sendable, Hashable {
         address: String,
         operatorCallsign: String,
         flags: CredentialFlags,
-        office: Bool = false
+        office: Bool = false,
+        renewOnly: Bool = false
     ) {
         self.token = token
         self.expires = expires
@@ -42,6 +47,7 @@ public struct LoginToken: Sendable, Hashable {
         self.operatorCallsign = operatorCallsign
         self.flags = flags
         self.office = office
+        self.renewOnly = renewOnly
     }
 
     /// Whether the token has run out at `now`, in Unix seconds.
@@ -89,7 +95,8 @@ extension OfficeClient {
             address: try Self.required("address", in: answer, as: path),
             operatorCallsign: try Self.required("operator", in: answer, as: path),
             flags: CredentialFlags(rawValue: try Self.number("flags", in: answer, as: path)),
-            office: answer["office"]?.bool ?? false
+            office: answer["office"]?.bool ?? false,
+            renewOnly: answer["renew_only"]?.bool ?? false
         )
         return OfficeSession(client: self, login: login)
     }

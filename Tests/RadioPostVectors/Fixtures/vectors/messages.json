@@ -611,6 +611,201 @@
           "exact": false
         }
       ]
+    },
+    {
+      "name": "shelter3-storm",
+      "fields": {
+        "v": 1,
+        "from": "shelter3@radiopost.org",
+        "to": [
+          "reports@weather.example"
+        ],
+        "date": 1794234300,
+        "subject": "Hail and wind, Atlanta",
+        "body": "",
+        "form": {
+          "template_hex": "58584708ebf060c1",
+          "values": {
+            "1": [
+              337812300,
+              -843876500,
+              25
+            ],
+            "2": 29903870,
+            "3": 24,
+            "4": "NE at 30 mph",
+            "5": 175,
+            "6": 60,
+            "7": 0,
+            "11": "Two large limbs down on Peachtree St.\nCar windows broken.",
+            "14": "N3CALL"
+          }
+        }
+      },
+      "diagnostic": "{1: 1, 2: \"shelter3@radiopost.org\", 3: [\"reports@weather.example\"], 5: 1794234300, 6: \"Hail and wind, Atlanta\", 7: \"\", 13: {1: h'58584708ebf060c1', 2: {1: [337812300, -843876500, 25], 2: 29903870, 3: 24, 4: \"NE at 30 mph\", 5: 175, 6: 60, 7: 0, 11: \"Two large limbs down on Peachtree St.\\nCar windows broken.\", 14: \"N3CALL\"}}}",
+      "canonical_hex": "a7010102767368656c7465723340726164696f706f73742e6f72670381777265706f72747340776561746865722e6578616d706c65051a6af1d7bc06764861696c20616e642077696e642c2041746c616e746107600da2014858584708ebf060c102a901831a14229b4c3a324c88931819021a01c84bfe031818046c4e45206174203330206d70680518af06183c07000b783954776f206c61726765206c696d627320646f776e206f6e205065616368747265652053742e0a4361722077696e646f77732062726f6b656e2e0e664e3343414c4c",
+      "content_id_hex": "3b6278e00551e26441621d57",
+      "content_id_text": "hnrhryafkhrgiqlcdvlq",
+      "air": [
+        {
+          "compression": 0,
+          "hex": "00a7010102767368656c7465723340726164696f706f73742e6f72670381777265706f72747340776561746865722e6578616d706c65051a6af1d7bc06764861696c20616e642077696e642c2041746c616e746107600da2014858584708ebf060c102a901831a14229b4c3a324c88931819021a01c84bfe031818046c4e45206174203330206d70680518af06183c07000b783954776f206c61726765206c696d627320646f776e206f6e205065616368747265652053742e0a4361722077696e646f77732062726f6b656e2e0e664e3343414c4c",
+          "exact": true
+        }
+      ]
+    },
+    {
+      "name": "shelter3-206",
+      "fields": {
+        "v": 1,
+        "from": "shelter3@radiopost.org",
+        "to": [
+          "eoc@radiopost.org"
+        ],
+        "date": 1794234300,
+        "subject": "Medical plan, Shelter 3",
+        "body": "Sent with the shelter's IAP.\n",
+        "form": {
+          "template_hex": "5cf57eeb404d7beb",
+          "values": {
+            "1": "Storm response, Atlanta",
+            "2": 29903760,
+            "3": 29904480,
+            "4": [
+              {
+                "1": "First aid, Shelter 3",
+                "2": "Gym, 123 Main St",
+                "3": "TAC 2",
+                "4": 0
+              }
+            ],
+            "6": [
+              {
+                "1": "Grady Memorial",
+                "2": "80 Jesse Hill Jr Dr SE, Atlanta",
+                "3": [
+                  337521600,
+                  -843815800
+                ],
+                "4": "404-616-1000",
+                "7": 0,
+                "8": "I",
+                "9": 0,
+                "10": 0
+              }
+            ],
+            "7": "Call 911 first; then the EOC on TAC 2.",
+            "9": "J. Park"
+          }
+        }
+      },
+      "diagnostic": "{1: 1, 2: \"shelter3@radiopost.org\", 3: [\"eoc@radiopost.org\"], 5: 1794234300, 6: \"Medical plan, Shelter 3\", 7: \"Sent with the shelter's IAP.\\n\", 13: {1: h'5cf57eeb404d7beb', 2: {1: \"Storm response, Atlanta\", 2: 29903760, 3: 29904480, 4: [{1: \"First aid, Shelter 3\", 2: \"Gym, 123 Main St\", 3: \"TAC 2\", 4: 0}], 6: [{1: \"Grady Memorial\", 2: \"80 Jesse Hill Jr Dr SE, Atlanta\", 3: [337521600, -843815800], 4: \"404-616-1000\", 7: 0, 8: \"I\", 9: 0, 10: 0}], 7: \"Call 911 first; then the EOC on TAC 2.\", 9: \"J. Park\"}}}",
+      "canonical_hex": "a7010102767368656c7465723340726164696f706f73742e6f7267038171656f6340726164696f706f73742e6f7267051a6af1d7bc06774d65646963616c20706c616e2c205368656c746572203307781d53656e74207769746820746865207368656c7465722773204941502e0a0da201485cf57eeb404d7beb02a7017753746f726d20726573706f6e73652c2041746c616e7461021a01c84b90031a01c84e600481a401744669727374206169642c205368656c7465722033027047796d2c20313233204d61696e2053740365544143203204000681a8016e4772616479204d656d6f7269616c02781f3830204a657373652048696c6c204a722044722053452c2041746c616e746103821a141e2bc03a324b9b77046c3430342d3631362d31303030070008614909000a0007782643616c6c203931312066697273743b207468656e2074686520454f43206f6e2054414320322e09674a2e205061726b",
+      "content_id_hex": "366caf95f34e417cde78df61",
+      "content_id_text": "gzwk7fptjzaxzxty35qq",
+      "air": [
+        {
+          "compression": 0,
+          "hex": "00a7010102767368656c7465723340726164696f706f73742e6f7267038171656f6340726164696f706f73742e6f7267051a6af1d7bc06774d65646963616c20706c616e2c205368656c746572203307781d53656e74207769746820746865207368656c7465722773204941502e0a0da201485cf57eeb404d7beb02a7017753746f726d20726573706f6e73652c2041746c616e7461021a01c84b90031a01c84e600481a401744669727374206169642c205368656c7465722033027047796d2c20313233204d61696e2053740365544143203204000681a8016e4772616479204d656d6f7269616c02781f3830204a657373652048696c6c204a722044722053452c2041746c616e746103821a141e2bc03a324b9b77046c3430342d3631362d31303030070008614909000a0007782643616c6c203931312066697273743b207468656e2074686520454f43206f6e2054414320322e09674a2e205061726b",
+          "exact": true
+        },
+        {
+          "compression": 1,
+          "hex": "015bcec8c854569c919a53925a64ec50949892995f905f5ca2975f94cedc58989a9f8c2ac62a95f5f1fa1eb672dfd494cce4c41c85829cc43c1d8560887e0563f60ad9e0d4bc1285f2cc920c85928c5405a8c9eac50a9e8e017a5cbc8b183d62bed6bd76f0ad7ecdb49cb13cb824bf2857a128b5b8203faf385547c1b104685e49229314e309ef09cc40d22f81a5710963895b665171894262660a925d4c05ee95b93a0a8646c60abe8999790ac125cca9218ece0a462c0c6c8d2b18f3dc810eaf54f04dcdcd2fca4ccc61aa90b73050f04a2d2e4e55f0c8ccc951f02a527029520876855bcadc242522a77dc0cac87b76394b8e898189ae99a199aea18181013b0347a227270317037b859a732250afa5a1a1421ac849d6204fe6817deaeaefac909fa70076811e67ba979e424062513600",
+          "exact": false
+        }
+      ]
+    },
+    {
+      "name": "shelter3-to-ares",
+      "fields": {
+        "v": 1,
+        "from": "shelter3@radiopost.org",
+        "to": [
+          "ares@radiopost.org"
+        ],
+        "date": 1794754190,
+        "subject": "Deployment: Condition 3-B",
+        "body": "All members: the county is in Condition 3-B, no Internet.\nCheck in on 146.460 simplex at the top of each hour.\nGo team 1 to the EOC by 18:00 local. Others stand by at home.\n",
+        "priority": 1
+      },
+      "diagnostic": "{1: 1, 2: \"shelter3@radiopost.org\", 3: [\"ares@radiopost.org\"], 5: 1794754190, 6: \"Deployment: Condition 3-B\", 7: \"All members: the county is in Condition 3-B, no Internet.\\nCheck in on 146.460 simplex at the top of each hour.\\nGo team 1 to the EOC by 18:00 local. Others stand by at home.\\n\", 9: 1}",
+      "canonical_hex": "a7010102767368656c7465723340726164696f706f73742e6f72670381726172657340726164696f706f73742e6f7267051a6af9c68e0678194465706c6f796d656e743a20436f6e646974696f6e20332d420778ad416c6c206d656d626572733a2074686520636f756e747920697320696e20436f6e646974696f6e20332d422c206e6f20496e7465726e65742e0a436865636b20696e206f6e203134362e3436302073696d706c65782061742074686520746f70206f66206561636820686f75722e0a476f207465616d203120746f2074686520454f432062792031383a3030206c6f63616c2e204f7468657273207374616e6420627920617420686f6d652e0a0901",
+      "content_id_hex": "b51c4e02013df5fb6926c0ce",
+      "content_id_text": "wuoe4aqbhx27w2jgydha",
+      "air": [
+        {
+          "compression": 0,
+          "hex": "00a7010102767368656c7465723340726164696f706f73742e6f72670381726172657340726164696f706f73742e6f7267051a6af9c68e0678194465706c6f796d656e743a20436f6e646974696f6e20332d420778ad416c6c206d656d626572733a2074686520636f756e747920697320696e20436f6e646974696f6e20332d422c206e6f20496e7465726e65742e0a436865636b20696e206f6e203134362e3436302073696d706c65782061742074686520746f70206f66206561636820686f75722e0a476f207465616d203120746f2074686520454f432062792031383a3030206c6f63616c2e204f7468657273207374616e6420627920617420686f6d652e0a0901",
+          "exact": true
+        },
+        {
+          "compression": 1,
+          "hex": "01558d414ec330104595228ac80d60f50f0056a25615caaa2520c4aa677093011b6c4f644f51b2e4025c8315d7e04eec70bbebf6bfa7f7bf8b62f6910c39a1b85847dd5b1e3889e2f87af61975a4743a9e5fbffdfd7ecdc7ab071a1c4f9e82346839f4562c072c6eef2fc69f8d73f0e47714530331848ef74126d8041b4eed1b04c673c8ef814495ada1eefd20655a2f576ab9aa90ac1f1c8dd0726c090fe01790ee0c0cefa32a9f1842daa3ceeca83c6e5bec26d4774d55c171a79dc2368398904487fe0073cdb027555e16ff",
+          "exact": false
+        }
+      ]
+    },
+    {
+      "name": "facundo-to-ares",
+      "fields": {
+        "v": 1,
+        "from": "facundo@radiopost.org",
+        "to": [
+          "ares@radiopost.org"
+        ],
+        "date": 1794754790,
+        "subject": "Re: Deployment: Condition 3-B",
+        "body": "KK4ODA has power and HF at home; can relay to the EOC.\n"
+      },
+      "diagnostic": "{1: 1, 2: \"facundo@radiopost.org\", 3: [\"ares@radiopost.org\"], 5: 1794754790, 6: \"Re: Deployment: Condition 3-B\", 7: \"KK4ODA has power and HF at home; can relay to the EOC.\\n\"}",
+      "canonical_hex": "a601010275666163756e646f40726164696f706f73742e6f72670381726172657340726164696f706f73742e6f7267051a6af9c8e606781d52653a204465706c6f796d656e743a20436f6e646974696f6e20332d420778374b4b344f44412068617320706f77657220616e6420484620617420686f6d653b2063616e2072656c617920746f2074686520454f432e0a",
+      "content_id_hex": "fa8610cb607f40fe1f8ed1ae",
+      "content_id_text": "7kdbbs3ap5ap4h4o2gxa",
+      "air": [
+        {
+          "compression": 0,
+          "hex": "00a601010275666163756e646f40726164696f706f73742e6f72670381726172657340726164696f706f73742e6f7267051a6af9c8e606781d52653a204465706c6f796d656e743a20436f6e646974696f6e20332d420778374b4b344f44412068617320706f77657220616e6420484620617420686f6d653b2063616e2072656c617920746f2074686520454f432e0a",
+          "exact": true
+        },
+        {
+          "compression": 1,
+          "hex": "015bc6c8c8549a96985c9a9792ef50949892995f905f5ca2975f94cedc589458945a8c2ac82a95f5f3c433b60ad9a0542b0597d4829cfccadcd4bc122b05e7fcbc94cc92ccfc3c05635d27f60a736f6f137f1747858cc4628582fcf2d42285c4bc14050f3785c412858cfcdc546b85e4c43c85a2d49cc44a85927c85928c5405577f673d2e00",
+          "exact": false
+        }
+      ]
+    },
+    {
+      "name": "shelter3-to-ares-cc",
+      "fields": {
+        "v": 1,
+        "from": "shelter3@radiopost.org",
+        "to": [
+          "ares@radiopost.org"
+        ],
+        "cc": [
+          "facundo@radiopost.org"
+        ],
+        "date": 1794755390,
+        "subject": "Relay at KK4ODA",
+        "body": "Facundo relays to the EOC on 40 m from 19:00 local.\n"
+      },
+      "diagnostic": "{1: 1, 2: \"shelter3@radiopost.org\", 3: [\"ares@radiopost.org\"], 4: [\"facundo@radiopost.org\"], 5: 1794755390, 6: \"Relay at KK4ODA\", 7: \"Facundo relays to the EOC on 40 m from 19:00 local.\\n\"}",
+      "canonical_hex": "a7010102767368656c7465723340726164696f706f73742e6f72670381726172657340726164696f706f73742e6f7267048175666163756e646f40726164696f706f73742e6f7267051a6af9cb3e066f52656c6179206174204b4b344f4441077834466163756e646f2072656c61797320746f2074686520454f43206f6e203430206d2066726f6d2031393a3030206c6f63616c2e0a",
+      "content_id_hex": "351625d258c10a6f42fba06b",
+      "content_id_text": "gulclusyyefg6qx3ubvq",
+      "air": [
+        {
+          "compression": 0,
+          "hex": "00a7010102767368656c7465723340726164696f706f73742e6f72670381726172657340726164696f706f73742e6f7267048175666163756e646f40726164696f706f73742e6f7267051a6af9cb3e066f52656c6179206174204b4b344f4441077834466163756e646f2072656c61797320746f2074686520454f43206f6e203430206d2066726f6d2031393a3030206c6f63616c2e0a",
+          "exact": true
+        },
+        {
+          "compression": 1,
+          "hex": "015bcec8c854569c919a53925a64ec50949892995f905f5ca2975f94cedc589458945a8c2ac8d2589a96985c9a97928f2ace2a95f5f3b41d5b7e506a4e62a542628982b7b789bf8b237b85891b44b9421148a658a1245fa1242355c1d5df59213f4fc1c440215721ad283f57c1d0d2cac04021273f3931478f0b00",
+          "exact": false
+        }
+      ]
     }
   ],
   "invalid": [

@@ -57,8 +57,14 @@ public struct AccountSettings: Sendable, Hashable {
 public struct ApplicationTicket: Sendable, Hashable {
     /// `ap_` and 16 random bytes in base64url, which only the applicant is given.
     public var id: String
-    /// When a pending application is forgotten.
-    public var expires: UInt64
+    /// Where the application stands already: `pending`, or `approved` with its credential at a
+    /// post office with automatic approval.
+    public var status: ApplicationStatus
+
+    public init(id: String, status: ApplicationStatus) {
+        self.id = id
+        self.status = status
+    }
 }
 
 /// Where an application stands (RP-5 §6.7).
@@ -85,7 +91,7 @@ extension OfficeClient {
         let path = "/enroll"
         let signature = try APISignatures.enroll(code: code, baseURL: baseURL, signer: signer)
         let answer = try await sendForObject("POST", path, body: [
-            "address": .string(address),
+            "address": .string(Address.lowercased(address)),
             "operator": .string(operatorCallsign),
             "code": .string(code),
             "device": .string(JWS.base64URLEncode(signer.publicKey)),
@@ -104,6 +110,7 @@ extension OfficeClient {
         signer: Signer
     ) async throws -> ApplicationTicket {
         let path = "/applications"
+        let address = Address.lowercased(address)
         let signature = try APISignatures.apply(
             address: address, operatorCallsign: operatorCallsign, baseURL: baseURL, signer: signer
         )
@@ -117,7 +124,7 @@ extension OfficeClient {
         ])
         return ApplicationTicket(
             id: try Self.required("application", in: answer, as: path),
-            expires: try Self.number("expires", in: answer, as: path)
+            status: try Self.applicationStatus(in: answer, as: path, forDevice: signer.publicKey)
         )
     }
 
@@ -125,7 +132,14 @@ extension OfficeClient {
     /// approved credential for another key is refused.
     public func applicationStatus(id: String, device: Data? = nil) async throws -> ApplicationStatus {
         let path = "/applications/\(id)"
-        let answer = try await sendForObject("GET", path)
+        return try Self.applicationStatus(in: try await sendForObject("GET", path), as: path, forDevice: device)
+    }
+
+    private static func applicationStatus(
+        in answer: JSONValue,
+        as path: String,
+        forDevice device: Data?
+    ) throws -> ApplicationStatus {
         switch try Self.required("status", in: answer, as: path) {
         case "pending":
             return .pending(expires: try Self.number("expires", in: answer, as: path))
@@ -152,8 +166,10 @@ extension OfficeClient {
 
 extension OfficeSession {
     /// RP-5 §6.2: a new credential with the same address, operator, device key and flags. The one
-    /// the token came from stays valid until it expires. A credential that is expired or revoked
-    /// cannot log in, so cannot be renewed: the device enrolls again (RP-5 §6.1).
+    /// the token came from stays valid until it expires. A credential expired for less than 30 days,
+    /// or refused only because the post office revoked the key that signed it, still logs in for
+    /// this alone (`LoginToken.renewOnly`). Any other expired or revoked one cannot log in: the
+    /// device enrolls again (RP-5 §6.1).
     public func renewCredential() async throws -> Credential {
         let path = "/credentials"
         let answer = try await sendForObject("POST", path, body: .object([:]))
@@ -176,14 +192,14 @@ extension OfficeSession {
         try Self.entries(of: try await sendForObject("GET", "/accept-list"))
     }
 
-    /// RP-5 §6.5: `add` is applied first, then `remove`. The post office lowercases entries, and
-    /// refuses any that is neither an address nor `@domain` (`malformed`), changing nothing.
-    /// Returns the list as it now stands.
+    /// RP-5 §6.5: `add` is applied first, then `remove`. Entries are sent in lowercase (RP-0 §6.2).
+    /// The post office refuses any that is neither an address nor `@domain` (`malformed`), changing
+    /// nothing. Returns the list as it now stands.
     @discardableResult
     public func changeAcceptList(add: [String] = [], remove: [String] = []) async throws -> [String] {
         var members: [String: JSONValue] = [:]
-        if !add.isEmpty { members["add"] = .array(add.map(JSONValue.string)) }
-        if !remove.isEmpty { members["remove"] = .array(remove.map(JSONValue.string)) }
+        if !add.isEmpty { members["add"] = .array(add.map { .string(Address.lowercased($0)) }) }
+        if !remove.isEmpty { members["remove"] = .array(remove.map { .string(Address.lowercased($0)) }) }
         return try Self.entries(of: try await sendForObject("POST", "/accept-list", body: .object(members)))
     }
 

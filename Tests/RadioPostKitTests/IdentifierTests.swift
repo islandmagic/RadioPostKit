@@ -50,6 +50,12 @@ struct IdentifierTests {
         #expect(ErrorCode.allCases.count == 19)
     }
 
+    @Test("a sender writes an address in lowercase, ASCII letters only (RP-0 §6.2)")
+    func addressLowercased() {
+        #expect(Address.lowercased("Ana.Lopez@HamPost.ORG") == "ana.lopez@hampost.org")
+        #expect(Address.lowercased("JOSÉ@RadioPost.org") == "josÉ@radiopost.org")
+    }
+
     @Test("two addresses are one when only ASCII letter case differs (RP-0 §6.2)")
     func addressEquality() {
         #expect(Address.same("ana@hampost.org", "Ana@HamPost.org"))

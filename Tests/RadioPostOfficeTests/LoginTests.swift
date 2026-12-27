@@ -45,6 +45,31 @@ struct LoginTests {
         #expect(requests.map(\.path) == ["/auth/challenge"])
     }
 
+    @Test("a login for renewal alone says so (RP-5 §3.2)", arguments: [true, false])
+    func renewOnly(said: Bool) async throws {
+        let world = try OfficeWorld()
+        let credentialBytes = try #require(Data(hexString: loginCredentialHex()))
+        let credential = try #require(Credential(bytes: credentialBytes))
+        let signer = try world.signer(forPublicKey: credential.body.devicePublicKey)
+        let member = said ? #", "renew_only": true"# : ""
+        let transport = Answering(body: """
+        {"token": "tok_x", "expires": 1, "address": "a@b.example", "operator": "N0CALL", "flags": 3\(member)}
+        """)
+        let challenge = LoginChallenge(nonceText: "x", nonce: Data(repeating: 1, count: 32), expires: 1)
+        let session = try await OfficeClient(baseURL: radiopostAPI, transport: transport)
+            .token(credential: credential, challenge: challenge, signer: signer)
+        #expect(session.login.renewOnly == said)
+    }
+
+    /// Answers every request with one body.
+    private struct Answering: HTTPTransport {
+        let body: String
+
+        func request(method: String, path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
+            HTTPResponse(status: 200, body: Data(self.body.utf8))
+        }
+    }
+
     @Test("a signer that is not the credential's device key is refused before anything is signed")
     func wrongKey() async throws {
         let world = try OfficeWorld()

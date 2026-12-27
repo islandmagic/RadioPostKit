@@ -354,6 +354,8 @@ public struct CalledEngine: Sendable {
     private mutating func sendReadyWelcome(to hello: PDU) {
         let entries = waiting.map { WaitingEntry(serial: $0.serial, outgoing: $0.message) }
         let callerOperator = hello.text(HelloKey.operatorCallsign) ?? ""
+        // The address as the credential writes it: `WELCOME` carries none, so the caller rebuilds this
+        // statement from the credential (RP-1 §6.5; docs/SPEC_NOTES.md).
         let statement = SessionStatement(
             address: me.address, operatorCallsign: me.operatorCallsign, gateway: callerOperator,
             messages: entries.map(\.id.bytes), time: config.time, nonce: hello.data(HelloKey.nonce) ?? Data()
