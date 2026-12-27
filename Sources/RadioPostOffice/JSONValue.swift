@@ -80,6 +80,15 @@ public enum JSONValue: Sendable, Hashable, Codable {
         return nil
     }
 
+    /// A number, whole or not. JSON has one kind; `true` is not a number.
+    public var number: Double? {
+        switch self {
+        case .int(let value): Double(value)
+        case .double(let value): value
+        default: nil
+        }
+    }
+
     public var array: [JSONValue]? {
         if case .array(let value) = self { return value }
         return nil

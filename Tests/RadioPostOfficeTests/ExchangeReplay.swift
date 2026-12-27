@@ -73,7 +73,8 @@ struct Replayer {
 
     /// The client's calls a vector may show.
     enum Call: Hashable {
-        case login, enroll, apply, applicationStatus, renew, updateSettings, acceptList, changeAcceptList, direct
+        case login, enroll, enrollWithGrant, apply, applicationStatus, renew, updateSettings, acceptList
+        case changeAcceptList, direct, formTemplate, publishForm
     }
 
     init(world: OfficeWorld, baseURL: String = radiopostAPI) {
@@ -100,6 +101,8 @@ struct Replayer {
             case ("GET", "/accept-list"): try await acceptList(exchange)
             case ("POST", "/accept-list"): try await changeAcceptList(exchange)
             case ("POST", "/direct"): try await direct(exchange)
+            case ("GET", _) where exchange.path.hasPrefix(Self.formsPrefix): try await formTemplate(exchange)
+            case ("PUT", _) where exchange.path.hasPrefix(Self.formsPrefix): try await publishForm(exchange)
             default: skipped.append("\(exchange.method) \(exchange.path)")
             }
         }
@@ -134,7 +137,7 @@ struct Replayer {
     private mutating func enroll(_ exchange: Exchange) async throws {
         let body = try #require(exchange.body)
         guard body["grant"] == nil else {
-            skipped.append("enroll with a grant")
+            try await enrollWithGrant(exchange)
             return
         }
         let device = decodeBase64URL(body["device"])
@@ -165,6 +168,79 @@ struct Replayer {
             #expect(credential.bytes == decodeBase64URL(exchange.answer?["credential"]))
         }
         replayed[.enroll, default: 0] += 1
+    }
+
+    /// The client names neither address nor operator beside a grant (RP-5 §6.1: they may be left out).
+    /// It cannot read a grant that is not one, sends none for another base URL, and signs with the
+    /// new device's own key.
+    private mutating func enrollWithGrant(_ shown: Exchange) async throws {
+        var exchange = shown
+        let body = try #require(shown.body)
+        let text = body["grant"]?.string ?? ""
+        let device = decodeBase64URL(body["device"])
+        let signature = decodeBase64URL(body["signature"])
+        guard let grant = DeviceGrant(text: text), grant.baseURL == baseURL, body["code"] == nil,
+              shown.status < 300 || (body["address"] == nil && body["operator"] == nil),
+              Ed25519.verify(
+                  context: .apiEnroll,
+                  data: APISignatures.enrollData(code: text, baseURL: baseURL),
+                  signature: signature,
+                  publicKey: device
+              )
+        else {
+            #expect(shown.status >= 400)
+            skipped.append("grant the client does not send")
+            return
+        }
+        exchange.body = .object(try #require(body.object).filter { !["address", "operator"].contains($0.key) })
+        let transport = ReplayTransport([exchange])
+        let client = OfficeClient(baseURL: baseURL, transport: transport)
+        await expectAnswer(exchange, transport) {
+            try await client.enroll(
+                grant: grant, signer: world.replaySigner(forPublicKey: device, signature: signature)
+            )
+        } check: { credential in
+            #expect(credential.bytes == decodeBase64URL(exchange.answer?["credential"]))
+            #expect(credential.body.flags == grant.credential.body.flags)
+        }
+        replayed[.enrollWithGrant, default: 0] += 1
+    }
+
+    private static let formsPrefix = "/forms/"
+
+    private mutating func formTemplate(_ exchange: Exchange) async throws {
+        let written = String(exchange.path.dropFirst(Self.formsPrefix.count))
+        guard let fingerprint = Data(hexString: written), fingerprint.count == FormTemplate.fingerprintByteCount,
+              written == written.lowercased()
+        else {
+            skipped.append("form the client does not ask for")
+            return
+        }
+        let transport = ReplayTransport([exchange])
+        let client = OfficeClient(baseURL: baseURL, transport: transport)
+        await expectAnswer(exchange, transport) {
+            try await client.formTemplate(fingerprint: fingerprint)
+        } check: { template in
+            #expect(template.canonicalEncoding == decodeBase64URL(exchange.answer?["template"]))
+        }
+        replayed[.formTemplate, default: 0] += 1
+    }
+
+    /// The client sends only a template it could read, at its own fingerprint, with its token.
+    private mutating func publishForm(_ exchange: Exchange) async throws {
+        guard exchange.token != nil,
+              let template = try? FormTemplate(encoding: decodeBase64URL(exchange.body?["template"])),
+              exchange.path == Self.formsPrefix + template.fingerprint.map({ String(format: "%02x", $0) }).joined()
+        else {
+            #expect(exchange.status >= 400)
+            skipped.append("template the client does not send")
+            return
+        }
+        let (session, transport) = self.session(exchange)
+        await expectAnswer(exchange, transport) {
+            try await session.publish(template)
+        } check: { _ in }
+        replayed[.publishForm, default: 0] += 1
     }
 
     private mutating func apply(_ exchange: Exchange) async throws {

@@ -109,6 +109,19 @@ struct DocumentTests {
         #expect(channels.first?["dial_hz"]?.uint == 3590000)
     }
 
+    @Test("what the info document says of approval and device grants (RP-5 §4.1); absent, neither")
+    func infoOptions() throws {
+        var members: [String: JSONValue] = ["version": 1, "domains": ["a.example"], "operator": "KK4ODA", "keys": []]
+        let plain = try InfoDocument(.object(members))
+        #expect(!plain.approvesAutomatically)
+        #expect(!plain.takesDeviceGrants)
+        members["approval"] = "automatic"
+        members["device_grants"] = true
+        let open = try InfoDocument(.object(members))
+        #expect(open.approvesAutomatically)
+        #expect(open.takesDeviceGrants)
+    }
+
     @Test("a payload that is not the document is malformed")
     func wrongShape() {
         #expect(throws: OfficeError.document(.malformed)) { _ = try GatewayList(["issued": 1]) }

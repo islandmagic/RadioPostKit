@@ -71,6 +71,55 @@ struct GatewayListTests {
         )
     }
 
+    @Test("when a gateway listens (listens_cases)")
+    func listens() throws {
+        for entry in try loadRoot()["listens_cases"] as! [[String: Any]] {
+            let what = Comment(rawValue: entry["what"] as! String)
+            let record = try #require(GatewayRecord(try JSONValue(vector: entry["record"]!)))
+            let kept = try (entry["kept"] as? [Any]).map {
+                try $0.map { try #require(ListeningWindow(try JSONValue(vector: $0))) }
+            }
+            #expect(record.listens == kept, what)
+            let expect = entry["expect"] as! [String: Any]
+            let state = record.listening(at: UInt64(entry["now"] as! Int))
+            #expect(state.isOpen == expect["open"] as! Bool, what)
+            #expect(state.changes == (expect["changes"] as? Int).map(UInt64.init), what)
+        }
+    }
+
+    @Test("windows of any size neither trap nor search for ever")
+    func hostileWindows() throws {
+        let most = JSONValue.int(.max)
+        let record = try #require(GatewayRecord(["callsign": "A-1", "listens": [
+            ["every_s": most, "at_s": .int(.max - 1), "length_s": most],
+            ["every_s": 2, "at_s": 0, "length_s": 1],
+            ["every_s": 2, "at_s": 1, "length_s": 1],
+        ]]))
+        #expect(record.listening(at: 0).isOpen)
+        #expect(record.listening(at: .max).isOpen)
+    }
+
+    @Test("where a gateway is and how it transmits (site_cases)")
+    func site() throws {
+        for entry in try loadRoot()["site_cases"] as! [[String: Any]] {
+            let what = Comment(rawValue: entry["what"] as! String)
+            let record = try #require(GatewayRecord(try JSONValue(vector: entry["record"]!)))
+            let site = entry["site"] as? [String: Any]
+            #expect(record.site?.latitude == (site?["lat"] as? NSNumber)?.doubleValue, what)
+            #expect(record.site?.longitude == (site?["lon"] as? NSNumber)?.doubleValue, what)
+            #expect(record.site?.heightAboveGround == (site?["agl_m"] as? NSNumber)?.doubleValue, what)
+
+            let channel = try #require(record.channels(knownModems: ["ax25"]).first)
+            let read = GatewayStation(ofChannel: channel)
+            let station = entry["station"] as! [String: Any]
+            #expect(read.powerWatts == (station["power_w"] as? NSNumber)?.doubleValue, what)
+            #expect(read.antenna?.rawValue == station["antenna"] as? String, what)
+            #expect(read.heightAboveGround == (station["agl_m"] as? NSNumber)?.doubleValue, what)
+            #expect(read.gainDBi == (station["gain_dbi"] as? NSNumber)?.doubleValue, what)
+            #expect(read.azimuthDegrees == (station["azimuth_deg"] as? NSNumber)?.doubleValue, what)
+        }
+    }
+
     @Test("the home's record wins; a callsign in two other lists is ambiguous; one list twice is not")
     func merge() throws {
         func record(_ callsign: String, place: String) throws -> GatewayRecord {

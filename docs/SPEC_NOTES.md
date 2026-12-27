@@ -174,7 +174,23 @@ Entries with the same `api` are one post office: its list is fetched once, check
 
 ### RP-5 §4.4 — the types inside a gateway record
 
-§4.4's table fixes each member's type; a member of another type is ignored, as an unknown one is. `hours` is free text. The kit keeps every member as JSON and reads the typed ones (`callsign`, `operator`, `grid`, `place`, `hours`, `internet`); a caller that knows a modem filters channels with `channels(knownModems:)`.
+§4.4's table fixes each member's type; a member of another type is ignored, as an unknown one is. `hours` is free text. The kit keeps every member as JSON and reads the typed ones (`callsign`, `operator`, `grid`, `place`, `hours`, `internet`, `updated`, `seen`, `listens`, `site`, and a channel's `station`); a caller that knows a modem filters channels with `channels(knownModems:)`.
+
+### RP-5 §4.4 — windows that never close
+
+The spec does not say how a reader finds that windows cover every moment. The kit follows windows from one to the next 64 times, as the reference does, then takes them as always open. This also bounds the work a hostile list can ask for.
+
+### RP-5 §4.6 — a report from a clock ahead
+
+"Within 15 minutes of the reader's clock" is taken both ways: a report more than 15 minutes in the reader's future is not current either.
+
+### RP-5 §6.1, §6.10 — what a client sends with a grant
+
+The client leaves out `address` and `operator`, which the grant's credential names, and refuses to send a grant made for another base URL. It takes only a credential for its own device key, with the granting credential's address and operator.
+
+### RP-1 §7.3 — following keys
+
+`PostOfficeKey.followed` finds the key that signed the client's credential by its ID and by checking the credential's signature with it: a key ID is 4 bytes, so it alone proves nothing. When DNS gives keys but the info document does not come, DNS's keys alone replace those held, as the text says. An info document that lists no keys changes nothing.
 
 ### RP-5 §6.1, §6.7 — what a client checks before it sends
 

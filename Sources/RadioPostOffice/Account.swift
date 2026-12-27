@@ -100,6 +100,31 @@ extension OfficeClient {
         return try Self.issuedCredential(in: answer, as: path, forDevice: signer.publicKey)
     }
 
+    /// RP-5 §6.1, §6.10: a new device enrolls with a grant that one of the account's devices made.
+    /// `signer` is the new device key. The post office takes grants only when its info document says
+    /// so (`InfoDocument.takesDeviceGrants`). A refused attempt leaves the grant good until it expires.
+    public func enroll(grant: DeviceGrant, signer: Signer) async throws -> Credential {
+        guard grant.baseURL == baseURL else {
+            throw OfficeError.invalidArgument("the grant is for another post office")
+        }
+        let path = "/enroll"
+        let text = grant.text
+        let signature = try APISignatures.enroll(code: text, baseURL: baseURL, signer: signer)
+        let answer = try await sendForObject("POST", path, body: [
+            "grant": .string(text),
+            "device": .string(JWS.base64URLEncode(signer.publicKey)),
+            "signature": .string(JWS.base64URLEncode(signature)),
+        ])
+        let credential = try Self.issuedCredential(in: answer, as: path, forDevice: signer.publicKey)
+        let granting = grant.credential.body
+        guard Address.same(credential.body.address, granting.address),
+              credential.body.operatorCallsign == granting.operatorCallsign
+        else {
+            throw OfficeError.malformedResponse("\(path): credential is for another account")
+        }
+        return credential
+    }
+
     /// RP-5 §6.7: asks for an account from a new device, without a code. The post office checks the
     /// form of every member; this client sends what it is given.
     public func apply(

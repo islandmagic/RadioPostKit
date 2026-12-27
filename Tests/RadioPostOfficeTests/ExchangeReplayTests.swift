@@ -62,6 +62,35 @@ struct ExchangeReplayTests {
         #expect(replayer.skipped == [])
     }
 
+    @Test("api-office: enrolling with a device grant (§6.10)")
+    func deviceGrants() async throws {
+        let root = try VectorLoader.json(named: "api-office") as! [String: Any]
+        var story = Replayer(world: try OfficeWorld())
+        try await story.play(try Exchange.list(entries(root, "grants")))
+        #expect(story.replayed[.enrollWithGrant] == 4)
+        var cases = Replayer(world: try OfficeWorld())
+        for exchanges in try caseExchanges(root, "grant_cases") { try await cases.play(exchanges) }
+        // Of twenty, ten are not sent: one for another base URL, two with an address or operator
+        // that is not the credential's, one signed by another key, five that are not grants, and
+        // one beside a code.
+        #expect(cases.replayed == [.enrollWithGrant: 10])
+        #expect(cases.skipped == Array(repeating: "grant the client does not send", count: 10))
+    }
+
+    @Test("api-account: templates fetched and handed in (§4.7, §6.8)")
+    func forms() async throws {
+        let root = try VectorLoader.json(named: "api-account") as! [String: Any]
+        var replayer = Replayer(world: try OfficeWorld())
+        try await replayer.play(try Exchange.list(entries(root, "forms")))
+        #expect(replayer.replayed[.formTemplate] == 2)
+        #expect(replayer.replayed[.publishForm] == 1)
+        var cases = Replayer(world: try OfficeWorld())
+        for exchanges in try caseExchanges(root, "forms_cases") { try await cases.play(exchanges) }
+        // One template not held; a gateway's token, the same template twice, and a published one.
+        #expect(cases.replayed[.formTemplate] == 1)
+        #expect(cases.replayed[.publishForm] == 4)
+    }
+
     @Test("direct: both stations' reports and the refusals")
     func direct() async throws {
         let root = try VectorLoader.json(named: "direct") as! [String: Any]

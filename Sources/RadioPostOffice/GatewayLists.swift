@@ -21,6 +21,22 @@ public struct GatewayRecord: Sendable, Hashable {
     /// When it listens, for people (RP-5 §4.4); free text.
     public var hours: String? { members["hours"]?.string }
     public var internet: Bool? { members["internet"]?.bool }
+    /// When the record last changed.
+    public var updated: UInt64? { members["updated"]?.uint }
+    /// When the gateway last reached its post office, to the minute. An old one with `internet` true
+    /// says it may be cut off, not that it is gone: it still serves by radio (RP-5 §4.4).
+    public var seen: UInt64? { members["seen"]?.uint }
+    /// Where its antennas are; `nil` when `grid` says.
+    public var site: GatewaySite? { members["site"].flatMap(GatewaySite.init) }
+    /// When it listens, for programs; `nil` when `hours` says, for people.
+    public var listens: [ListeningWindow]? {
+        let windows = (members["listens"]?.array ?? []).compactMap(ListeningWindow.init)
+        return windows.isEmpty ? nil : windows
+    }
+    /// Whether it listens at `now`, in Unix seconds, and when that changes.
+    public func listening(at now: UInt64) -> ListeningState {
+        ListeningState(windows: listens ?? [], now: now)
+    }
 
     /// The record as JSON.
     public var json: JSONValue { .object(members) }

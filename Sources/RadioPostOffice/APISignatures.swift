@@ -13,7 +13,7 @@ public enum APISignatures {
         nonce + Data(baseURL.utf8)
     }
 
-    /// RP-5 §6.1: the code, then the base URL.
+    /// RP-5 §6.1: the code, or the text of a device grant (§6.10), then the base URL.
     public static func enrollData(code: String, baseURL: String) -> Data {
         Data(code.utf8) + Data(baseURL.utf8)
     }
