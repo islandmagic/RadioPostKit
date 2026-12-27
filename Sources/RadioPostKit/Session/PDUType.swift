@@ -14,6 +14,10 @@ public enum PDUType: UInt64, Sendable, Hashable, CaseIterable {
     case notice = 10
     /// RP-7 §3.2. Known to the framing; the session engines do not send or take it yet.
     case proof = 11
+    /// RP-3 §5.11: an application for an account, from a caller with no credential.
+    case apply = 12
+    /// RP-3 §5.12: the answer to it.
+    case applied = 13
 
     /// The name RP-3 §4 gives the type.
     public var name: String {
@@ -29,6 +33,8 @@ public enum PDUType: UInt64, Sendable, Hashable, CaseIterable {
         case .credential: return "CREDENTIAL"
         case .notice: return "NOTICE"
         case .proof: return "PROOF"
+        case .apply: return "APPLY"
+        case .applied: return "APPLIED"
         }
     }
 }

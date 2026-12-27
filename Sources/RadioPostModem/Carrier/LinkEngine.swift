@@ -31,6 +31,21 @@ extension CallerEngine: LinkEngine {
     }
 }
 
+extension ApplicantEngine: LinkEngine {
+    public mutating func opening() throws -> Data? {
+        try apply()
+    }
+
+    /// It has one transmission, and answers nothing.
+    public mutating func transmit() -> Data? {
+        nil
+    }
+
+    public mutating func linkLost() -> [ApplicantEvent] {
+        linkBroken()
+    }
+}
+
 extension CalledEngine: LinkEngine {
     public mutating func opening() throws -> Data? {
         nil

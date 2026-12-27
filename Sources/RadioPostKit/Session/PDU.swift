@@ -144,6 +144,32 @@ enum ErrorKey {
     static let fatal: UInt64 = 4
 }
 
+/// RP-3 §5.11: `APPLY` keys.
+enum ApplyKey {
+    static let versions: UInt64 = 1
+    static let gateway: UInt64 = 2
+    static let callsign: UInt64 = 3
+    static let address: UInt64 = 4
+    static let operatorCallsign: UInt64 = 5
+    static let name: UInt64 = 6
+    static let device: UInt64 = 7
+    static let signature: UInt64 = 8
+    static let tag: UInt64 = 9
+    static let application: UInt64 = 10
+}
+
+/// RP-3 §5.12: `APPLIED` keys.
+enum AppliedKey {
+    static let status: UInt64 = 1
+    static let application: UInt64 = 2
+    static let expires: UInt64 = 3
+    static let credential: UInt64 = 4
+    static let text: UInt64 = 5
+    static let keys: UInt64 = 6
+    static let api: UInt64 = 7
+    static let time: UInt64 = 8
+}
+
 /// RP-3 §5.3, §5.8, §5.10: the single key of `AUTH`, `CREDENTIAL` and `NOTICE`.
 enum SingleKey {
     static let value: UInt64 = 1

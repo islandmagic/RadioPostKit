@@ -77,6 +77,15 @@ struct ExchangeReplayTests {
         #expect(cases.skipped == Array(repeating: "grant the client does not send", count: 10))
     }
 
+    @Test("applications-radio: what became of an application made by radio, asked over the Internet (§6.11)")
+    func applicationsByRadio() async throws {
+        let root = try VectorLoader.json(named: "applications-radio") as! [String: Any]
+        var replayer = Replayer(world: try OfficeWorld())
+        try await replayer.play(try Exchange.list(entries(root, "story")))
+        // The rest are the gateway's and the operators' requests, and logins.
+        #expect(replayer.replayed[.applicationStatus] == 1)
+    }
+
     @Test("api-account: templates fetched and handed in (§4.7, §6.8)")
     func forms() async throws {
         let root = try VectorLoader.json(named: "api-account") as! [String: Any]

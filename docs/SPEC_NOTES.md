@@ -124,6 +124,18 @@ A line that is not JSON, or has no `op`, is `malformed`; then `hello` first (`re
 
 The adapter ignores `ref` when `caps.delivery` is false and never says `delivered`. The `Carrier` sends its `t<N>` refs always and reads `delivered` only when it comes.
 
+### RP-3 §5.11 — an application with a code
+
+`name` is required only without a tag (RP-5 §6.11 check 1), so an application with a code leaves it out.
+
+### RP-3 §5.11 — `malformed` in answer to `APPLY`
+
+A station that does not know `APPLY` answers `malformed`, and so does one whose post office found the application malformed. The two cannot be told apart; the kit reports both as `notTaken`, with the text when one came.
+
+### RP-3 §5.12 — an answer that lacks what its status needs
+
+`APPLIED` that is pending without `expires`, or approved without a readable credential, is not taken as an answer. The reference takes a pending one without `expires`.
+
 ### RP-4 §5, RP-3 §7 — who hangs up, and the refs
 
 `Carrier` sends `disconnect` only on the caller's side, once `engine.isOver` and no bytes are queued. Refs are `t<N>` with the caller's N odd and the called side's even, as the Rust host numbers them. The vectors' host-side rule compares `id` and `ref` up to a one-to-one renaming per connection.

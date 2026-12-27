@@ -61,10 +61,11 @@ struct PDUTests {
         #expect(deframer.heldByteCount == 0)
     }
 
+    /// `APPLY` and `APPLIED` are in applications-radio.json (ApplicantTests).
     @Test("each type in the vectors is a type RP-3 defines")
     func everyTypeIsKnown() throws {
         let types = try Self.cases().map { try PDU(cbor: DiagnosticParser.parse($0.diagnostic)).type }
-        #expect(Set(types) == Set(PDUType.allCases).subtracting([.proof]))
+        #expect(Set(types) == Set(PDUType.allCases).subtracting([.proof, .apply, .applied]))
     }
 
     @Test("typed PDUs make the vectors' bytes")
@@ -110,7 +111,7 @@ struct PDUTests {
             )
         case .credential: PDU.credential(pdu[1]!.dataValue!)
         case .notice: PDU.notice(pdu[1]!.stringValue!)
-        case .proof: nil
+        case .proof, .apply, .applied: nil
         }
     }
 
@@ -204,9 +205,9 @@ struct PDUTests {
         #expect(throws: ErrorCode.malformed) { try PDU(cbor: [0: "hello"]) }
     }
 
-    @Test("types 12 to 63 are reserved, and 64 up for experiments: neither is a type to take")
+    @Test("types 14 to 63 are reserved, and 64 up for experiments: neither is a type to take")
     func reservedTypesAreUnknown() {
-        #expect(throws: ErrorCode.malformed) { try PDU(cbor: [0: 12]) }
+        #expect(throws: ErrorCode.malformed) { try PDU(cbor: [0: 14]) }
         #expect(throws: ErrorCode.malformed) { try PDU(cbor: [0: 64]) }
     }
 
