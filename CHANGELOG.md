@@ -4,6 +4,8 @@
 
 Move to RadioPost `2748ab7`: RP-0 1.10.1, RP-1 1.6.0, RP-2 1.6.0, RP-3 1.3.0, RP-4 1.12.0, RP-5 1.18.0.
 
+- `CLAUDE.md` replaces the Cursor rules.
+
 Breaking:
 
 - **Breaking:** `ApplicationTicket` is `{id, status}`. A post office that approves by itself answers with the credential at once (RP-5 §6.7).
