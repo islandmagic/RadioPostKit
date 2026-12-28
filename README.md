@@ -55,7 +55,6 @@ The path is not stored in this repo. `RADIOPOST_ROOT` works the same way.
 | | |
 |---|---|
 | [`docs/SPEC_NOTES.md`](docs/SPEC_NOTES.md) | Spec ambiguities and the reading this kit chose |
-| [`CHANGELOG.md`](CHANGELOG.md) | What landed |
 
 ## Licence
 
