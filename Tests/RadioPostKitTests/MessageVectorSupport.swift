@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 import RadioPostKit
@@ -86,12 +86,14 @@ enum MessageVectorSupport {
     }
 
     private static func held(_ item: [String: Any]) -> CBORValue {
-        [
+        var map: [CBORValue: CBORValue] = [
             1: plain(item["name"]!),
             2: plain(item["type"]!),
             3: plain(item["size"]!),
             4: .bytes(Data(hexString: item["ref_hex"] as! String)!),
         ]
+        if let tooLarge = item["too_large"] { map[5] = plain(tooLarge) }
+        return .map(map)
     }
 
     private static func form(_ item: [String: Any]) -> CBORValue {
@@ -102,7 +104,7 @@ enum MessageVectorSupport {
         ]
     }
 
-    /// JSON to CBOR: text, integers, bools and arrays of them.
+    /// JSON to CBOR: text, integers, bools, arrays of them, and maps keyed by number (a form's rows).
     static func plain(_ value: Any) -> CBORValue {
         switch value {
         case let string as String:
@@ -114,6 +116,8 @@ enum MessageVectorSupport {
             return .int(number.intValue)
         case let array as [Any]:
             return .array(array.map(plain))
+        case let map as [String: Any]:
+            return .map(Dictionary(uniqueKeysWithValues: map.map { (.unsigned(UInt64($0.key)!), plain($0.value)) }))
         default:
             fatalError("unexpected JSON value \(value)")
         }

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 
@@ -78,6 +78,15 @@ public enum JSONValue: Sendable, Hashable, Codable {
     public var uint: UInt64? {
         if case .int(let value) = self, value >= 0 { return UInt64(value) }
         return nil
+    }
+
+    /// A number, whole or not. JSON has one kind; `true` is not a number.
+    public var number: Double? {
+        switch self {
+        case .int(let value): Double(value)
+        case .double(let value): value
+        default: nil
+        }
     }
 
     public var array: [JSONValue]? {

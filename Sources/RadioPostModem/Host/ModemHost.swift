@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 
@@ -7,7 +7,7 @@ public enum ModemHostError: Error, Sendable, Hashable {
     /// The adapter answered the request with `error` (RP-4 §5, §7).
     case adapter(code: RPMIErrorCode, text: String?)
     /// A call the host placed ended without a link (RP-4 §5 `failed`).
-    case callFailed(code: RPMIErrorCode, text: String?)
+    case callFailed(RPMIFailure)
     /// The adapter closed the host's connection (RP-4 §2.1, §3), or the host did.
     case closed
     /// The adapter's answer was not the kind the request expects.
@@ -29,21 +29,6 @@ public struct RPMIHello: Sendable, Hashable {
     }
 }
 
-/// The adapter's `status` (RP-4 §4).
-public struct RPMIStatus: Sendable, Hashable {
-    public var listening: Bool
-    public var callsigns: [String]
-    public var busy: Bool
-    public var links: [RPMILinkStatus]
-
-    public init(listening: Bool, callsigns: [String], busy: Bool, links: [RPMILinkStatus]) {
-        self.listening = listening
-        self.callsigns = callsigns
-        self.busy = busy
-        self.links = links
-    }
-}
-
 /// The scan as the adapter runs it (RP-4 §4.2).
 public struct RPMIScan: Sendable, Hashable {
     public var dials: [Int]
@@ -59,8 +44,8 @@ public struct RPMIScan: Sendable, Hashable {
 /// A host's side of RPMI over any `ModemAdapter`: requests numbered on one connection and answered
 /// by `id` (RP-4 §2), and everything else the adapter says handed on as `events` (§5).
 ///
-/// Answers (`ok`, `error`, and the `hello`, `status`, `dial` and `scan` that carry the request's
-/// `id`) go to the request that asked. `connected` and `failed` carrying a `connect`'s `id` also go
+/// Answers (`ok`, `error`, and the `hello`, `status`, `dial`, `scan` and `stations` that carry the
+/// request's `id`) go to the request that asked. `connected` and `failed` carrying a `connect`'s `id` also go
 /// to it, and, as every other event does, stay on `events` too, so a `Carrier` sees its link come
 /// up.
 public actor ModemHost {
@@ -125,12 +110,19 @@ public actor ModemHost {
 
     /// Calls `remote` and returns the link once it is up (RP-4 §4). Throws `callFailed` when the call
     /// ends without one, and `CancellationError` when the caller cancels (the call is aborted).
+    ///
+    /// `via` names the digipeaters the call goes through. More than the modem's `caps.via` is refused
+    /// here as `unsupported`: an adapter older than `via` would ignore it and call direct.
     public func connect(
-        remote: String, as callsign: String? = nil, bandwidth: Int? = nil, callSeconds: Int? = nil
+        remote: String, as callsign: String? = nil, bandwidth: Int? = nil, callSeconds: Int? = nil,
+        via: [String] = []
     ) async throws -> RPMILink {
+        guard via.count <= hello?.caps.via ?? 0 else {
+            throw ModemHostError.adapter(code: .unsupported, text: "no call through \(via.count) digipeaters on this modem")
+        }
         startReading()
         let message = builder.message(for: .connect(
-            remote: remote, as: callsign, bandwidth: bandwidth, callSeconds: callSeconds
+            remote: remote, as: callsign, bandwidth: bandwidth, callSeconds: callSeconds, via: via
         ))
         guard let id = message.id else { throw ModemHostError.unexpectedAnswer("connect") }
         answers.reserve(id)
@@ -141,8 +133,8 @@ public actor ModemHost {
             switch try await wait(on: .calls, for: id) {
             case .connected(_, let link):
                 return link
-            case .failed(_, let code, let text):
-                throw ModemHostError.callFailed(code: code, text: text)
+            case .failed(_, let failure):
+                throw ModemHostError.callFailed(failure)
             default:
                 throw ModemHostError.unexpectedAnswer("connect")
             }
@@ -172,16 +164,17 @@ public actor ModemHost {
         try await adapter.submit(builder.message(for: .send(link: link, data: data, ref: ref)))
     }
 
-    /// A frame to everyone listening (RP-4 §6); `broadcast-sent` follows as an event.
-    public func broadcast(_ data: Data, ref: RPMIIdentifier? = nil) async throws {
-        try await askOK(.broadcast(data: data, ref: ref))
+    /// A frame to everyone listening (RP-4 §6); `broadcast-sent` follows as an event. An answer to a
+    /// broadcast names the dial that one was heard on.
+    public func broadcast(_ data: Data, ref: RPMIIdentifier? = nil, dialHz: Int? = nil) async throws {
+        try await askOK(.broadcast(data: data, ref: ref, dialHz: dialHz))
     }
 
     public func status() async throws -> RPMIStatus {
-        guard case .status(_, let listening, let callsigns, let busy, let links) = try await ask(.status) else {
+        guard case .status(_, let status) = try await ask(.status) else {
             throw ModemHostError.unexpectedAnswer("status")
         }
-        return RPMIStatus(listening: listening, callsigns: callsigns, busy: busy, links: links)
+        return status
     }
 
     /// The radio's dial in hertz (RP-4 §4.1).
@@ -195,10 +188,11 @@ public actor ModemHost {
         try await askOK(.tune(dialHz: dialHz))
     }
 
-    /// Listens on each dial in turn, the first the home; none stops the scan (RP-4 §4.2).
+    /// Listens on each dial in turn, the first the home; none stops the scan (RP-4 §4.2), and sends
+    /// the radio home unless `stay`.
     @discardableResult
-    public func scan(dials: [Int]) async throws -> RPMIScan {
-        guard case .scan(_, let said, let scanSeconds, _) = try await ask(.scan(dials: dials)) else {
+    public func scan(dials: [Int], stay: Bool = false) async throws -> RPMIScan {
+        guard case .scan(_, let said, let scanSeconds, _) = try await ask(.scan(dials: dials, stay: stay)) else {
             throw ModemHostError.unexpectedAnswer("scan")
         }
         return RPMIScan(dials: said, scanSeconds: scanSeconds)
@@ -207,6 +201,20 @@ public actor ModemHost {
     /// Keys a steady tone for an antenna tuner; 0 stops one (RP-4 §4.3).
     public func tone(seconds: Int) async throws {
         try await askOK(.tone(seconds: seconds))
+    }
+
+    /// The stations the modem has heard, the most recently heard first (RP-4 §4.4).
+    public func stations() async throws -> [RPMIHeard] {
+        guard case .stations(_, let stations) = try await ask(.stations) else {
+            throw ModemHostError.unexpectedAnswer("stations")
+        }
+        return stations
+    }
+
+    /// Sends one beacon (RP-4 §4.4): returns once the modem has taken it; `beaconSent` follows as an
+    /// event once it has gone, or will not.
+    public func beacon(_ beacon: RPMIBeacon = RPMIBeacon()) async throws {
+        try await askOK(.beacon(beacon))
     }
 
     /// Any request, and what the adapter answers: `ok`, or the answer that carries its `id`.
@@ -323,11 +331,12 @@ public actor ModemHost {
         switch event {
         case .ok(let id):
             _ = answers.deliver(event, for: id)
-        case .hello(let id?, _, _, _), .status(let id?, _, _, _, _), .dial(let id?, _), .scan(let id?, _, _, _):
+        case .hello(let id?, _, _, _), .status(let id?, _), .dial(let id?, _), .scan(let id?, _, _, _),
+             .stations(let id?, _):
             if !answers.deliver(event, for: id) { eventSink.yield(event) }
         case .error(let id?, _, _):
             if !answers.deliver(event, for: id) { eventSink.yield(event) }
-        case .connected(let id?, _), .failed(let id?, _, _):
+        case .connected(let id?, _), .failed(let id?, _):
             _ = calls.deliver(event, for: id)
             eventSink.yield(event)
         default:

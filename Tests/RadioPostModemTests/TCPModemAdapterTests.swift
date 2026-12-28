@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 import Testing
@@ -134,12 +134,23 @@ struct TCPModemAdapterTests {
         }
         #expect(code == .refused)
         _ = try await station.ask(.hello(lowest: 1, highest: 1, app: "test"))
-        for request in [RPMIRequest.broadcast(data: Data([1]), ref: nil), .dial, .tune(dialHz: 7_100_000), .scan(dials: [7_100_000]), .tone(seconds: 1)] {
+        for request in [RPMIRequest.broadcast(data: Data([1]), ref: nil), .dial, .tune(dialHz: 7_100_000), .scan(dials: [7_100_000]), .tone(seconds: 1), .stations, .beacon(RPMIBeacon())] {
             guard case .error(_, let code, _)? = try await station.ask(request) else {
             Issue.record("\(request) allowed")
             return
         }
             #expect(code == .unsupported)
+        }
+        let wrong: [RPMIRequest] = [
+            .beacon(RPMIBeacon(withinSeconds: 0)), .tune(dialHz: 0), .tone(seconds: 11),
+            .broadcast(data: Data([1]), ref: nil, dialHz: 0),
+        ]
+        for request in wrong {
+            guard case .error(_, let code, _)? = try await station.ask(request) else {
+                Issue.record("\(request) allowed")
+                return
+            }
+            #expect(code == .malformed, "checked before `unsupported` (RP-4 §2)")
         }
         guard case .error(_, let notListening, _)? = try await station.ask(.listen(true)) else {
             Issue.record("listen without callsigns")
@@ -210,12 +221,12 @@ struct TCPModemAdapterTests {
         try await client.tell(.connect(remote: address, as: nil, bandwidth: nil, callSeconds: nil))
         let up = try #require(await client.nextLink())
         _ = try #require(await gateway.nextLink())
-        guard case .status(_, _, let callsigns, _, let links)? = try await client.ask(.status) else {
+        guard case .status(_, let status)? = try await client.ask(.status) else {
             Issue.record("no status")
             return
         }
-        #expect(callsigns == ["KK4ODA"])
-        #expect(links == [RPMILinkStatus(link: up.link, remote: "N1CALL-10", direction: .outgoing, queued: 0)])
+        #expect(status.callsigns == ["KK4ODA"])
+        #expect(status.links == [RPMILinkStatus(link: up.link, remote: "N1CALL-10", direction: .outgoing, queued: 0)])
 
         try await client.tell(.send(link: up.link, data: Data("last words".utf8), ref: nil))
         let id = try await client.tell(.disconnect(link: up.link))
@@ -271,19 +282,19 @@ struct TCPModemAdapterTests {
         let client = try await client(network)
         let wrong = address.replacingOccurrences(of: "N1CALL-10", with: "W1AW")
         try await client.tell(.connect(remote: wrong, as: nil, bandwidth: nil, callSeconds: nil))
-        guard case .failed(_, let code, _)? = await client.events.next(where: { if case .failed = $0 { true } else { false } }) else {
+        guard case .failed(_, let failure)? = await client.events.next(where: { if case .failed = $0 { true } else { false } }) else {
             Issue.record("a wrong callsign was answered")
             return
         }
-        #expect(code == .refused)
+        #expect(failure.code == .refused)
 
         #expect(try await gateway.answersOK(.listen(false)))
         try await client.tell(.connect(remote: address, as: nil, bandwidth: nil, callSeconds: nil))
-        guard case .failed(_, let notListening, _)? = await client.events.next(where: { if case .failed = $0 { true } else { false } }) else {
+        guard case .failed(_, let notListening)? = await client.events.next(where: { if case .failed = $0 { true } else { false } }) else {
             Issue.record("a host that does not listen answered")
             return
         }
-        #expect(notListening == .refused)
+        #expect(notListening.code == .refused)
     }
 
     @Test("a second call while a link is up is `NO busy` (RP-4 §9.5)", .timeLimit(.minutes(1)))
@@ -297,22 +308,22 @@ struct TCPModemAdapterTests {
 
         let second = try await client(network, as: "W1AW")
         try await second.tell(.connect(remote: address, as: nil, bandwidth: nil, callSeconds: nil))
-        guard case .failed(_, let code, _)? = await second.events.next(where: { if case .failed = $0 { true } else { false } }) else {
+        guard case .failed(_, let failure)? = await second.events.next(where: { if case .failed = $0 { true } else { false } }) else {
             Issue.record("a busy host answered")
             return
         }
-        #expect(code == .busy)
+        #expect(failure.code == .busy)
     }
 
     @Test("a call to a port nobody listens on fails `refused`", .timeLimit(.minutes(1)))
     func connectionRefused() async throws {
         let client = try await client(InMemoryNetwork())
         try await client.tell(.connect(remote: "N1CALL@\(Self.host):8774", as: nil, bandwidth: nil, callSeconds: nil))
-        guard case .failed(_, let code, _)? = await client.events.next(where: { if case .failed = $0 { true } else { false } }) else {
+        guard case .failed(_, let failure)? = await client.events.next(where: { if case .failed = $0 { true } else { false } }) else {
             Issue.record("a call with nobody to answer")
             return
         }
-        #expect(code == .refused)
+        #expect(failure.code == .refused)
     }
 
     @Test("a second connect, and a connect that is not the host's, are refused", .timeLimit(.minutes(1)))
@@ -330,6 +341,13 @@ struct TCPModemAdapterTests {
             return
         }
         #expect(bandwidth == .unsupported)
+        guard case .error(_, let digipeater, _)? = try await client.ask(
+            .connect(remote: address, as: nil, bandwidth: nil, callSeconds: nil, via: ["N1DIG"])
+        ) else {
+            Issue.record("a digipeater taken")
+            return
+        }
+        #expect(digipeater == .unsupported)
         guard case .error(_, let unmapped, _)? = try await client.ask(.connect(remote: "nowhere", as: nil, bandwidth: nil, callSeconds: nil)) else {
             Issue.record("a name no one mapped")
             return
@@ -430,11 +448,11 @@ struct TCPModemAdapterTests {
         let client = Station(configuration(network, timeout: Self.quickTimeout))
         try await client.hello(as: ["KK4ODA"])
         try await client.tell(.connect(remote: "N1CALL@\(Self.host):\(port)", as: nil, bandwidth: nil, callSeconds: nil))
-        guard case .failed(_, let code, _)? = await client.events.next(where: { if case .failed = $0 { true } else { false } }) else {
+        guard case .failed(_, let failure)? = await client.events.next(where: { if case .failed = $0 { true } else { false } }) else {
             Issue.record("no timeout")
             return
         }
-        #expect(code == .timeout)
+        #expect(failure.code == .timeout)
         await listener.stop()
     }
 
@@ -446,12 +464,12 @@ struct TCPModemAdapterTests {
         let call = try await client.tell(.connect(remote: "N1CALL@\(Self.host):\(port)", as: nil, bandwidth: nil, callSeconds: nil))
         #expect(await client.events.next() == .ok(id: call))
         #expect(try await client.answersOK(.abort(link: nil)))
-        guard case .failed(let id, let code, _)? = await client.events.next() else {
+        guard case .failed(let id, let failure)? = await client.events.next() else {
             Issue.record("not aborted")
             return
         }
         #expect(id == call)
-        #expect(code == .aborted)
+        #expect(failure.code == .aborted)
         guard case .error(_, let none, _)? = try await client.ask(.abort(link: nil)) else {
             Issue.record("nothing to abort")
             return
@@ -486,11 +504,11 @@ struct TCPModemAdapterTests {
         try await client.tell(.connect(remote: "N1CALL@\(Self.host):\(port)", as: nil, bandwidth: nil, callSeconds: nil))
         let peer = try #require(await listener.connections.first { _ in true })
         try await peer.write(Data("HTTP/1.1 400 Bad Request\n".utf8))
-        guard case .failed(_, let code, _)? = await client.events.next(where: { if case .failed = $0 { true } else { false } }) else {
+        guard case .failed(_, let failure)? = await client.events.next(where: { if case .failed = $0 { true } else { false } }) else {
             Issue.record("a web server answered")
             return
         }
-        #expect(code == .refused)
+        #expect(failure.code == .refused)
         await listener.stop()
     }
 

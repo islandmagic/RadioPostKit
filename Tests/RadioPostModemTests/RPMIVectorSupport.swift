@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 import RadioPostModem
@@ -20,6 +20,8 @@ enum RPMIVectors {
         let what: String
         let line: String
         let answers: [JSONValue]
+        /// The cap whose adapters answer the request itself instead.
+        let unless: String?
 
         var testDescription: String { what }
     }
@@ -31,7 +33,7 @@ enum RPMIVectors {
             guard let what = entry["what"]?.stringValue, let line = entry["line"]?.stringValue,
                   let answers = entry["answers"]?.arrayValue
             else { throw VectorError.badShape("rpmi-lines: an entry") }
-            return LineCase(what: what, line: line, answers: answers)
+            return LineCase(what: what, line: line, answers: answers, unless: entry["unless"]?.stringValue)
         }
     }
 
@@ -71,6 +73,8 @@ enum RPMIVectors {
         /// The vectors' simulated modem, as the file's `modem` describes it.
         let frameBytes: Int
         let dialHz: Int
+        /// The time its modem gives a station heard, in Unix seconds.
+        let now: Int
 
         var testDescription: String { name }
 
@@ -103,7 +107,7 @@ enum RPMIVectors {
     static func conversations() throws -> [Conversation] {
         let file = try load("rpmi-conversations")
         guard let modem = file["modem"], let frameBytes = modem["received_bytes_at_most"]?.intValue,
-              let dialHz = modem["dial_hz"]?.intValue,
+              let dialHz = modem["dial_hz"]?.intValue, let now = modem["now"]?.intValue,
               let conversations = file["conversations"]?.arrayValue
         else { throw VectorError.badShape("rpmi-conversations: no `modem` or `conversations`") }
         return try conversations.map { entry in
@@ -112,7 +116,7 @@ enum RPMIVectors {
             else { throw VectorError.badShape("rpmi-conversations: a conversation") }
             return Conversation(
                 name: name, story: story, steps: try steps.map(Step.init(json:)),
-                frameBytes: frameBytes, dialHz: dialHz
+                frameBytes: frameBytes, dialHz: dialHz, now: now
             )
         }
     }

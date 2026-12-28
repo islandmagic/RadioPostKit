@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 import RadioPostKit
@@ -60,6 +60,14 @@ public struct OfficeClient: Sendable {
             throw OfficeError.malformedResponse("\(path): not a JSON object")
         }
         return value
+    }
+
+    /// An address as one segment of a path, in lowercase (RP-0 §6.2). The `@` is written as it is;
+    /// anything that would end the segment is escaped.
+    static func pathSegment(address: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/")
+        return Address.lowercased(address).addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
 
     /// A text member of an answer that must be there.

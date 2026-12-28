@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 /// One host's connection to an adapter (RP-4 §1, §2), as a typed Swift protocol: what a program
 /// that carries its modem in the same process implements, because iOS cannot run a second process

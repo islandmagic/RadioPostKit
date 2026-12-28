@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 
@@ -10,6 +10,8 @@ public enum SignatureContext: String, Sendable, Hashable {
     case apiEnroll = "RadioPost-api-enroll-v1"
     case apiGateway = "RadioPost-api-gateway-v1"
     case apiApply = "RadioPost-api-apply-v1"
+    case applyRadio = "RadioPost-apply-radio-v1"
+    case deviceGrant = "RadioPost-device-grant-v1"
     case placement = "RadioPost-placement-v1"
 
     /// ASCII bytes of the context string.

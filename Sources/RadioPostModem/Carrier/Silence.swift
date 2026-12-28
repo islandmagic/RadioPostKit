@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 
@@ -22,7 +22,8 @@ public struct Silence: Sendable {
         switch event {
         case .received:
             since = time
-        case .quality(_, _, _, let now?):
+        case .quality(let quality):
+            guard let now = quality.receiving else { break }
             if now || receiving {
                 // While it receives, and from the moment it stops, the count starts afresh.
                 since = time

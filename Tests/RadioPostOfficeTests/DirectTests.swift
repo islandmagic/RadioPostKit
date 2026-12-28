@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 import RadioPostKit
@@ -35,7 +35,7 @@ struct DirectTests {
             let what = entry["what"] as! String
             var replayer = Replayer(world: world)
             try await replayer.play([try exchange(for: entry)])
-            #expect(replayer.replayed == 1, Comment(rawValue: what))
+            #expect(replayer.replayed == [.direct: 1], Comment(rawValue: what))
         }
     }
 

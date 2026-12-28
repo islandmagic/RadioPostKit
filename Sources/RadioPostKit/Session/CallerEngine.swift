@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 
@@ -193,7 +193,7 @@ public struct CallerEngine: Sendable {
         let statement = statement(form: .time(config.time, config.nonce))
         var fields = HelloFields(
             role: .client,
-            address: me.address,
+            address: statement.address,
             operatorCallsign: me.operatorCallsign,
             gateway: config.called,
             time: config.time,
@@ -266,15 +266,17 @@ public struct CallerEngine: Sendable {
 
     private func statement(form: StatementForm) -> SessionStatement {
         let messages = config.outbox.map(\.id.bytes)
+        // Signed and sent in lowercase, whatever the credential's capitals (RP-0 §6.2, RP-1 §6.3).
+        let address = Address.lowercased(me.address)
         switch form {
         case .time(let time, let nonce):
             return SessionStatement(
-                address: me.address, operatorCallsign: me.operatorCallsign, gateway: config.called,
+                address: address, operatorCallsign: me.operatorCallsign, gateway: config.called,
                 messages: messages, time: time, nonce: nonce
             )
         case .challenge(let challenge):
             return SessionStatement(
-                address: me.address, operatorCallsign: me.operatorCallsign, gateway: config.called,
+                address: address, operatorCallsign: me.operatorCallsign, gateway: config.called,
                 messages: messages, challenge: challenge
             )
         }

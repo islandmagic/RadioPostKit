@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
+import CryptoKit
 import Foundation
 
 /// A post office public key, optionally with a validity period from its info document (RP-1 §7.2).
@@ -30,6 +31,18 @@ public struct PostOfficeKey: Sendable, Hashable {
 
     public var keyID: KeyID {
         KeyID.of(publicKey: publicKey)
+    }
+
+    static let fingerprintByteCount = 8
+    static let fingerprintGroupDigits = 4
+
+    /// What a user compares with a copy that came another way (RP-1 §7.6): the first 8 bytes of
+    /// SHA-256 of the key, as `fbbd 5f5c 4b59 770c`. Its first two groups are the key's ID.
+    public var fingerprint: String {
+        let digits = Array(Data(SHA256.hash(data: publicKey).prefix(Self.fingerprintByteCount)).lowercaseHex)
+        return stride(from: 0, to: digits.count, by: Self.fingerprintGroupDigits)
+            .map { String(digits[$0..<min($0 + Self.fingerprintGroupDigits, digits.count)]) }
+            .joined(separator: " ")
     }
 
     /// Whether the key is in its validity period at `issued` (RP-1 §5 step 3).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 
@@ -68,11 +68,9 @@ public enum RPMIWire {
         let value: JSONValue
         do {
             value = try JSONValue(parsing: line)
-        } catch let error as JSONParseError {
+        } catch {
             let text = error.isIJsonViolation ? "not I-JSON" : "not JSON"
             return .failure(RPMIRejection(id: nil, code: .malformed, text: text))
-        } catch {
-            return .failure(RPMIRejection(id: nil, code: .malformed, text: "not JSON"))
         }
         guard case .object(let members) = value else {
             return .failure(RPMIRejection(id: nil, code: .malformed, text: "not a JSON object"))

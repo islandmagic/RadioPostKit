@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 
@@ -7,6 +7,10 @@ import Foundation
 /// Shortest heads, definite lengths only, map keys sorted by encoded bytes,
 /// no floats, no tags. The decoder refuses anything not already in deterministic form.
 public enum CBOR {
+    /// Lists and maps nested deeper than this are refused, far past what RadioPost uses, so that
+    /// hostile bytes cannot exhaust the stack.
+    private static let maxDepth = 32
+
     public static func encode(_ value: CBORValue) -> Data {
         var out = Data()
         encode(value, into: &out)
@@ -14,8 +18,10 @@ public enum CBOR {
     }
 
     public static func decode(_ data: Data) throws -> CBORValue {
+        // Offsets count from 0; a slice's do not.
+        let data = data.startIndex == 0 ? data : Data(data)
         var offset = 0
-        let value = try decodeItem(data, offset: &offset)
+        let value = try decodeItem(data, offset: &offset, depth: 0)
         if offset != data.count {
             throw CBORError("bytes after the item")
         }
@@ -92,7 +98,7 @@ public enum CBOR {
 
     // MARK: - Decode
 
-    private static func decodeItem(_ data: Data, offset: inout Int) throws -> CBORValue {
+    private static func decodeItem(_ data: Data, offset: inout Int, depth: Int) throws -> CBORValue {
         guard offset < data.count else {
             throw CBORError("truncated")
         }
@@ -113,46 +119,51 @@ public enum CBOR {
 
         let n = try readLength(data, offset: &offset, info: info)
 
-        switch major {
-        case 0:
-            return .unsigned(n)
-        case 1:
+        if major == 0 { return .unsigned(n) }
+        if major == 1 {
             // value = -1 - n. Require it fits in Int64 for this kit.
             if n > UInt64(Int64.max) {
                 throw CBORError("negative integer out of range")
             }
             let value = -1 - Int64(n)
             return .negative(value)
+        }
+
+        // Every byte, and every item of a list or a map, takes at least one of the bytes left: a longer
+        // length is refused before anything is made of it.
+        guard n <= UInt64(data.count - offset) else {
+            throw CBORError("truncated")
+        }
+        let count = Int(n)
+        if major == 4 || major == 5, depth >= maxDepth {
+            throw CBORError("nested too deeply")
+        }
+
+        switch major {
         case 2:
-            guard offset + Int(n) <= data.count else {
-                throw CBORError("truncated")
-            }
-            let slice = data.subdata(in: offset..<(offset + Int(n)))
-            offset += Int(n)
+            let slice = data.subdata(in: offset..<(offset + count))
+            offset += count
             return .bytes(slice)
         case 3:
-            guard offset + Int(n) <= data.count else {
-                throw CBORError("truncated")
-            }
-            let slice = data.subdata(in: offset..<(offset + Int(n)))
-            offset += Int(n)
+            let slice = data.subdata(in: offset..<(offset + count))
+            offset += count
             guard let string = String(data: slice, encoding: .utf8) else {
                 throw CBORError("text is not UTF-8")
             }
             return .text(string)
         case 4:
             var items: [CBORValue] = []
-            items.reserveCapacity(Int(n))
-            for _ in 0..<n {
-                items.append(try decodeItem(data, offset: &offset))
+            items.reserveCapacity(count)
+            for _ in 0..<count {
+                items.append(try decodeItem(data, offset: &offset, depth: depth + 1))
             }
             return .array(items)
         case 5:
             var map: [CBORValue: CBORValue] = [:]
             var previousKeyBytes: Data?
-            for _ in 0..<n {
+            for _ in 0..<count {
                 let keyStart = offset
-                let key = try decodeItem(data, offset: &offset)
+                let key = try decodeItem(data, offset: &offset, depth: depth + 1)
                 let keyBytes = data.subdata(in: keyStart..<offset)
                 if let previous = previousKeyBytes, keyBytes <= previous {
                     throw CBORError("map keys out of order, or repeated")
@@ -164,7 +175,7 @@ public enum CBOR {
                 default:
                     throw CBORError("map keys are integers or text")
                 }
-                let value = try decodeItem(data, offset: &offset)
+                let value = try decodeItem(data, offset: &offset, depth: depth + 1)
                 map[key] = value
             }
             return .map(map)

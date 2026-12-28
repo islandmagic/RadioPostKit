@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: MIT
 #
 # Copy RadioPost test vectors and forms into this package's fixtures.
 # The checkout is each person's own: pass it, or set RADIOPOST_ROOT.
@@ -39,6 +39,9 @@ cat > "$DEST/UPSTREAM.md" <<EOF
 | Commit | \`$COMMIT\` |
 | Tip | $ONELINE |
 | Synced | $DATE |
+
+The files under \`vectors/\` and \`forms/\` are unmodified copies from the RadioPost project,
+by KK4ODA and RadioPost contributors, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Do not edit files under \`vectors/\` or \`forms/\` by hand.
 Re-run \`Scripts/sync-vectors.sh\` after pulling RadioPost.

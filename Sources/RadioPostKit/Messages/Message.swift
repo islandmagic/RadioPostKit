@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 
@@ -66,13 +66,25 @@ public struct Message: Sendable, Hashable {
         public var type: String
         public var size: UInt64
         public var ref: Data
+        /// The post office does not send this one by radio, whatever the client asks: do not offer
+        /// to fetch it. Only `true` is ever sent; any other value on the wire stays in `unknown`,
+        /// so that the content ID holds.
+        public var tooLarge: Bool
         public var unknown: [CBORValue: CBORValue]
 
-        public init(name: String, type: String, size: UInt64, ref: Data, unknown: [CBORValue: CBORValue] = [:]) {
+        public init(
+            name: String,
+            type: String,
+            size: UInt64,
+            ref: Data,
+            tooLarge: Bool = false,
+            unknown: [CBORValue: CBORValue] = [:]
+        ) {
             self.name = name
             self.type = type
             self.size = size
             self.ref = ref
+            self.tooLarge = tooLarge
             self.unknown = unknown
         }
     }
@@ -341,6 +353,7 @@ extension Message.HeldFile {
         static let type = CBORValue.unsigned(2)
         static let size = CBORValue.unsigned(3)
         static let ref = CBORValue.unsigned(4)
+        static let tooLarge = CBORValue.unsigned(5)
     }
 
     var cbor: CBORValue {
@@ -349,6 +362,7 @@ extension Message.HeldFile {
         map[Key.type] = .text(type)
         map[Key.size] = .unsigned(size)
         map[Key.ref] = .bytes(ref)
+        if tooLarge { map[Key.tooLarge] = .bool(true) }
         return .map(map)
     }
 
@@ -361,7 +375,9 @@ extension Message.HeldFile {
         else {
             throw MessageError("a held file is a map of name, type, size and ref")
         }
-        self.init(name: name, type: type, size: size, ref: ref, unknown: map)
+        let tooLarge = map[Key.tooLarge] == .bool(true)
+        if tooLarge { map.removeValue(forKey: Key.tooLarge) }
+        self.init(name: name, type: type, size: size, ref: ref, tooLarge: tooLarge, unknown: map)
     }
 }
 

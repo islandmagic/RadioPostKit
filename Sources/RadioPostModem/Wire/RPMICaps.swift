@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 /// What a modem can do (RP-4 §3, the `caps` of `hello`).
 public struct RPMICaps: Sendable, Hashable {
@@ -33,6 +33,16 @@ public struct RPMICaps: Sendable, Hashable {
     public var callSeconds: Bool
     /// The adapter keys a tuner tone (§4.3).
     public var tone: Bool
+    /// The most digipeaters a `connect` may go through (§4); 0 when calls go direct only.
+    public var via: Int
+    /// The adapter says when a call may be arriving, before it is answered (§5).
+    public var arriving: Bool
+    /// The adapter reports the stations the modem hears and answers `stations` (§4.4).
+    public var heard: Bool
+    /// The adapter sends beacons (§4.4).
+    public var beacon: Bool
+    /// A beacon may carry the station's position, and a station heard may say where it is (§4.4).
+    public var position: Bool
 
     public init(
         bandwidths: [Int] = [],
@@ -47,7 +57,12 @@ public struct RPMICaps: Sendable, Hashable {
         dial: Bool = false,
         scan: Bool = false,
         callSeconds: Bool = false,
-        tone: Bool = false
+        tone: Bool = false,
+        via: Int = 0,
+        arriving: Bool = false,
+        heard: Bool = false,
+        beacon: Bool = false,
+        position: Bool = false
     ) {
         self.bandwidths = bandwidths
         self.maxLinks = maxLinks
@@ -62,10 +77,15 @@ public struct RPMICaps: Sendable, Hashable {
         self.scan = scan
         self.callSeconds = callSeconds
         self.tone = tone
+        self.via = via
+        self.arriving = arriving
+        self.heard = heard
+        self.beacon = beacon
+        self.position = position
     }
 
-    /// The caps a `hello` answer holds. A member that is absent is false, as §3 says of `shared`,
-    /// `dial`, `scan`, `call_s` and `tone`; a member of the wrong type reads as absent, because a
+    /// The caps a `hello` answer holds. A member that is absent is false, as §3 says of `shared`
+    /// and the members after it, and `via` 0; a member of the wrong type reads as absent, because a
     /// host ignores what it does not understand (§2).
     public init(json: JSONValue?) {
         func flag(_ name: String) -> Bool {
@@ -84,12 +104,17 @@ public struct RPMICaps: Sendable, Hashable {
             dial: flag("dial"),
             scan: flag("scan"),
             callSeconds: flag("call_s"),
-            tone: flag("tone")
+            tone: flag("tone"),
+            via: max(0, json?["via"]?.intValue ?? 0),
+            arriving: flag("arriving"),
+            heard: flag("heard"),
+            beacon: flag("beacon"),
+            position: flag("position")
         )
     }
 
-    /// The `caps` member of `hello`: `shared` always, and `dial`, `scan`, `call_s` and `tone` only
-    /// when the adapter has them, as the reference writes it.
+    /// The `caps` member of `hello`: `shared` always, and `dial` and the members after it only when
+    /// the adapter has them, as the reference writes it.
     public var json: JSONValue {
         var members: [String: JSONValue] = [
             "bandwidths": .integers(bandwidths),
@@ -106,6 +131,11 @@ public struct RPMICaps: Sendable, Hashable {
         if scan { members["scan"] = .bool(true) }
         if callSeconds { members["call_s"] = .bool(true) }
         if tone { members["tone"] = .bool(true) }
+        if via > 0 { members["via"] = .integer(via) }
+        if arriving { members["arriving"] = .bool(true) }
+        if heard { members["heard"] = .bool(true) }
+        if beacon { members["beacon"] = .bool(true) }
+        if position { members["position"] = .bool(true) }
         return .object(members)
     }
 }

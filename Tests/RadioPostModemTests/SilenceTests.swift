@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 import Testing
@@ -12,12 +12,15 @@ struct SilenceTests {
         let quiet: TimeInterval = 40
         var silence = Silence(at: 0)
         let receiving: (Bool) -> RPMIEvent = { now in
-            .quality(link: nil, snrDB: nil, rateBPS: nil, receiving: now)
+            .quality(RPMIQuality(receiving: now))
         }
 
         silence.heard(.busy(false), at: quiet)
         silence.heard(receiving(false), at: quiet)
         #expect(silence.isOver(quiet: quiet, at: quiet), "busy and not receiving restart nothing")
+
+        silence.heard(.quality(RPMIQuality(snrDB: 12)), at: quiet)
+        #expect(silence.isOver(quiet: quiet, at: quiet), "a quality that does not say restarts nothing")
 
         silence.heard(receiving(true), at: quiet)
         #expect(!silence.isOver(quiet: quiet, at: quiet * 2), "held while the modem receives")

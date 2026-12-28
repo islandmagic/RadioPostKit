@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 import RadioPostKit
@@ -78,7 +78,7 @@ struct DocumentTests {
         #expect(all.revocations.revocations.serials == [1090])
         #expect(all.postOffices.entries.map(\.domain) == ["hampost.org"])
         #expect(all.postOffices.entries.first?.api == hampostAPI)
-        #expect(all.gateways.gateways.map(\.callsign) == ["KK4ODA-1"])
+        #expect(all.gateways.gateways.map(\.callsign) == ["KK4ODA-1", "N2CALL-5"])
         #expect(all.gateways.gateways.first?.operatorCallsign == "KK4ODA")
     }
 
@@ -107,6 +107,19 @@ struct DocumentTests {
         let channels = record.channels(knownModems: ["aether", "ardop"])
         #expect(channels.count == 1)
         #expect(channels.first?["dial_hz"]?.uint == 3590000)
+    }
+
+    @Test("what the info document says of approval and device grants (RP-5 §4.1); absent, neither")
+    func infoOptions() throws {
+        var members: [String: JSONValue] = ["version": 1, "domains": ["a.example"], "operator": "KK4ODA", "keys": []]
+        let plain = try InfoDocument(.object(members))
+        #expect(!plain.approvesAutomatically)
+        #expect(!plain.takesDeviceGrants)
+        members["approval"] = "automatic"
+        members["device_grants"] = true
+        let open = try InfoDocument(.object(members))
+        #expect(open.approvesAutomatically)
+        #expect(open.takesDeviceGrants)
     }
 
     @Test("a payload that is not the document is malformed")

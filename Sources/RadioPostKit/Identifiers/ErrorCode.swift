@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 /// Shared error codes for RP-3 and RP-5 (RP-0 §9.3).
 public enum ErrorCode: UInt64, Sendable, Hashable, CaseIterable {

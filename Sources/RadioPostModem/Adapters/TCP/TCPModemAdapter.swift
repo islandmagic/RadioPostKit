@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 
@@ -123,16 +123,35 @@ public actor TCPModemAdapter: ModemAdapter {
             refuse(.refused, "hello first", id: id)
             return
         }
+        // A program builds its requests in values RP-4 §4 may not allow, such as a `within_s` of 0.
+        if let problem = Self.problem(with: message) {
+            refuse(.malformed, problem.text, id: id)
+            return
+        }
         switch message.request {
         case .hello(let lowest, let highest, _): hello(lowest: lowest, highest: highest, id: id)
         case .callsigns(let wanted): setCallsigns(wanted, id: id)
         case .listen(let on): await listen(on, id: id)
-        case .connect(let remote, let local, let bandwidth, _): connect(remote: remote, as: local, bandwidth: bandwidth, id: id)
+        case .connect(let remote, let local, let bandwidth, _, let via):
+            connect(remote: remote, as: local, bandwidth: bandwidth, via: via, id: id)
         case .send(let name, let data, _): send(data, link: name, id: id)
         case .disconnect(let name): disconnect(link: name, id: id)
         case .abort(let name): await abort(link: name, id: id)
         case .status: status(id: id)
-        case .broadcast, .dial, .tune, .scan, .tone: refuse(.unsupported, "no \(message.request.op) on a TCP link", id: id)
+        case .broadcast, .dial, .tune, .scan, .tone, .stations, .beacon:
+            refuse(.unsupported, "no \(message.request.op) on a TCP link", id: id)
+        }
+    }
+
+    /// What RP-4 §4 finds wrong with a request's members. A `send` has none a value can get wrong, and
+    /// is not written out to be read again.
+    private static func problem(with message: RPMIRequestMessage) -> RPMIMemberProblem? {
+        if case .send = message.request { return nil }
+        do throws(RPMIMemberProblem) {
+            _ = try RPMIRequestMessage(message: message.message)
+            return nil
+        } catch {
+            return error
         }
     }
 
@@ -215,12 +234,14 @@ public actor TCPModemAdapter: ModemAdapter {
 
     private func status(id: RPMIIdentifier?) {
         let links = link.map { [RPMILinkStatus(link: $0.name, remote: $0.remote, direction: $0.direction, queued: $0.pending)] } ?? []
-        sink.yield(.status(id: id, listening: listening, callsigns: callsigns, busy: false, links: links))
+        sink.yield(.status(id: id, RPMIStatus(listening: listening, callsigns: callsigns, busy: false, links: links)))
     }
 
     // MARK: - Calling
 
-    private func connect(remote text: String, as requested: String?, bandwidth: Int?, id: RPMIIdentifier?) {
+    private func connect(
+        remote text: String, as requested: String?, bandwidth: Int?, via: [String], id: RPMIIdentifier?
+    ) {
         guard let first = callsigns.first else {
             refuse(.refused, "no callsigns yet", id: id)
             return
@@ -232,6 +253,10 @@ public actor TCPModemAdapter: ModemAdapter {
         }
         guard bandwidth == nil else {
             refuse(.unsupported, "no bandwidths on a TCP link", id: id)
+            return
+        }
+        guard via.isEmpty else {
+            refuse(.unsupported, "no digipeaters on a TCP link", id: id)
             return
         }
         guard link == nil, call == nil else {
@@ -322,7 +347,7 @@ public actor TCPModemAdapter: ModemAdapter {
     private func fail(_ serial: Int, _ code: RPMIErrorCode, _ text: String) {
         guard let pending = call, pending.serial == serial else { return }
         call = nil
-        sink.yield(.failed(id: pending.id, code: code, text: text))
+        sink.yield(.failed(id: pending.id, RPMIFailure(code: code, text: text)))
     }
 
     // MARK: - Answering
@@ -467,7 +492,7 @@ public actor TCPModemAdapter: ModemAdapter {
         call = nil
         pending.task?.cancel()
         answerOK(id)
-        sink.yield(.failed(id: pending.id, code: .aborted, text: "the host aborted"))
+        sink.yield(.failed(id: pending.id, RPMIFailure(code: .aborted, text: "the host aborted")))
         await pending.transport?.close()
     }
 }

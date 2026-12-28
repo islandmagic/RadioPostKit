@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 import CryptoKit
@@ -54,6 +54,19 @@ public enum Ed25519 {
 
         public func sign(_ message: Data) throws -> Data {
             try privateKey.signature(for: message)
+        }
+
+        /// The device's X25519 private key (RP-5 §6.12): the Ed25519 secret scalar, the first 32
+        /// bytes of SHA-512 of the seed, clamped (RFC 8032 §5.1.5). It opens what is sealed to the
+        /// device, and stays inside the kit.
+        var keyAgreementKey: Curve25519.KeyAgreement.PrivateKey {
+            get throws {
+                var scalar = Data(SHA512.hash(data: privateKey.rawRepresentation).prefix(Ed25519.seedCount))
+                scalar[0] &= 0xF8
+                scalar[31] &= 0x7F
+                scalar[31] |= 0x40
+                return try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: scalar)
+            }
         }
     }
 

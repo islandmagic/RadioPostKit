@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 import RadioPostKit
@@ -56,6 +56,10 @@ public struct InfoDocument: Sendable, Hashable {
     public var gateways: GatewayPolicy
     /// `applications` was `open` (RP-5 §6.7).
     public var takesApplications: Bool
+    /// `approval` was `automatic`: every application is approved as it arrives (RP-5 §6.7).
+    public var approvesAutomatically: Bool
+    /// `device_grants` was `true`: a device may enroll with a grant (RP-5 §6.10).
+    public var takesDeviceGrants: Bool
     public var updated: UInt64?
 
     /// Reads a verified payload; `malformed` when it is not this document.
@@ -78,6 +82,8 @@ public struct InfoDocument: Sendable, Hashable {
         // An absent or unknown value is the default, `any` (RP-5 §4.1).
         self.gateways = value["gateways"]?.string.flatMap(GatewayPolicy.init(rawValue:)) ?? .any
         self.takesApplications = value["applications"]?.string == "open"
+        self.approvesAutomatically = value["approval"]?.string == "automatic"
+        self.takesDeviceGrants = value["device_grants"]?.bool ?? false
         self.updated = value["updated"]?.uint
     }
 }

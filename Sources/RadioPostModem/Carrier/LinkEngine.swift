@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import Foundation
 import RadioPostKit
@@ -27,6 +27,21 @@ extension CallerEngine: LinkEngine {
     }
 
     public mutating func linkLost() -> [SessionEvent] {
+        linkBroken()
+    }
+}
+
+extension ApplicantEngine: LinkEngine {
+    public mutating func opening() throws -> Data? {
+        try apply()
+    }
+
+    /// It has one transmission, and answers nothing.
+    public mutating func transmit() -> Data? {
+        nil
+    }
+
+    public mutating func linkLost() -> [ApplicantEvent] {
         linkBroken()
     }
 }
