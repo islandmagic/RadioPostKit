@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 extension CBORValue {
     /// The value in CBOR diagnostic notation (RFC 8949 §8) as RP-2 §8.4 writes it: `[1, -2]`,

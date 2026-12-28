@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 /// RP-3 §4 and RP-7 §3.2: the PDU types, the value of key 0.
 public enum PDUType: UInt64, Sendable, Hashable, CaseIterable {

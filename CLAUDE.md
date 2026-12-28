@@ -30,7 +30,7 @@ Swift implementation of the [RadioPost](https://github.com/KK4ODA/RadioPost) pro
 - Prefer structs and `Sendable` value types over classes.
 - Apple frameworks only (CryptoKit, Compression, Foundation, Network, URLSession). No third-party dependencies, no UI framework imports.
 - Typed errors, mapped to RP-0 §9.3 names where the protocol defines one.
-- Every source file starts with `// SPDX-License-Identifier: MIT OR Apache-2.0`.
+- Every source file starts with `// SPDX-License-Identifier: MIT`.
 - Callers can cancel; guard for re-entry; set up and tear down devices and links cleanly.
 
 ## Code

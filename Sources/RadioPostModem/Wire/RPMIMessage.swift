@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 /// An `id` or a `ref`: a string or an integer (RP-4 §2, §4). The adapter copies it unchanged.
 public enum RPMIIdentifier: Sendable, Hashable, ExpressibleByStringLiteral, ExpressibleByIntegerLiteral {

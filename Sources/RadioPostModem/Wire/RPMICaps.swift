@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 /// What a modem can do (RP-4 §3, the `caps` of `hello`).
 public struct RPMICaps: Sendable, Hashable {

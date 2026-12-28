@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 /// RadioPost protocol library: RP-0 conventions through RP-3 session.
 ///

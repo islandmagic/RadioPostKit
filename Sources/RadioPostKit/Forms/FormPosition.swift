@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 /// A `position` field's value (RP-2 §8.1): WGS 84, in ten-millionths of a degree, north and east
 /// positive.

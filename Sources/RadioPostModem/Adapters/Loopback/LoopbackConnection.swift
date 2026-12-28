@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 /// One host's connection to a station of a `LoopbackChannel`: the typed `ModemAdapter` for a host
 /// that runs in the same process as its modem (docs/SPEC_NOTES.md, RP-4 §1).

@@ -59,4 +59,6 @@ The path is not stored in this repo. `RADIOPOST_ROOT` works the same way.
 
 ## Licence
 
-Code is under MIT or Apache-2.0, at your option. The specifications and test vectors are published by the RadioPost project under CC BY 4.0; credit that project when you use them.
+Code is under the [MIT license](LICENSE).
+
+The test vectors and forms in `Tests/RadioPostVectors/Fixtures/` are not: they are unmodified copies from the [RadioPost](https://github.com/KK4ODA/RadioPost) project, by KK4ODA and RadioPost contributors, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit that project when you use them.

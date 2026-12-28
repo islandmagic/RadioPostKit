@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 /// Credential capability bits (RP-1 §4.1 key 9).
 public struct CredentialFlags: OptionSet, Sendable, Hashable {

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 
 /// Numbers the requests on one connection to an adapter, from 1 (RP-4 §2). Sans-IO: it only makes
 /// the messages.

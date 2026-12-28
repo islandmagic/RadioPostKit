@@ -7,5 +7,8 @@
 | Tip | 2748ab7 ci(site-watch): ask radiopost.org to build when a gateway's record changes |
 | Synced | 2026-12-27T21:45:59Z |
 
+The files under `vectors/` and `forms/` are unmodified copies from the RadioPost project,
+by KK4ODA and RadioPost contributors, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 Do not edit files under `vectors/` or `forms/` by hand.
 Re-run `Scripts/sync-vectors.sh` after pulling RadioPost.
